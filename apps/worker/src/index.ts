@@ -13,7 +13,7 @@ const extract = chooseExtractor(process.env);
 const worker = new Worker<ExtractJob>(
   QUEUE_NAME,
   async (job) => {
-    const outcome = await processVersion({ db, extract }, job.data.versionId);
+    const outcome = await processVersion({ db, extract, enqueue }, job.data.versionId);
     console.log(`version ${job.data.versionId}: ${outcome}`);
   },
   { connection: new Redis(redisUrl, { maxRetriesPerRequest: null }), concurrency: 4 },

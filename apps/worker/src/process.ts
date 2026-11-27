@@ -1,9 +1,11 @@
 import {
+  type Claim,
   claimVersion,
   completeVersion,
   type Db,
   extendLease,
   failVersion,
+  nextQueuedVersion,
   recordRun,
   sweepStranded,
 } from "@drp/db";
@@ -17,12 +19,22 @@ export interface ProcessDeps {
   db: Db;
   extract: Extractor;
   heartbeatMs?: number;
+  enqueue?: (versionId: number) => Promise<unknown>;
 }
 
 export async function processVersion(deps: ProcessDeps, versionId: number): Promise<Outcome> {
-  const { db, extract, heartbeatMs = 20_000 } = deps;
-  const claim = await claimVersion(db, versionId);
+  const claim = await claimVersion(deps.db, versionId);
   if (!claim) return "skipped";
+  const outcome = await runClaim(deps, claim);
+  if (outcome !== "stale" && deps.enqueue) {
+    const next = await nextQueuedVersion(deps.db, claim.documentId);
+    if (next !== null) await deps.enqueue(next).catch(() => {});
+  }
+  return outcome;
+}
+
+async function runClaim(deps: ProcessDeps, claim: Claim): Promise<Outcome> {
+  const { db, extract, heartbeatMs = 20_000 } = deps;
 
   const lost = new AbortController();
   const heartbeat = setInterval(() => {

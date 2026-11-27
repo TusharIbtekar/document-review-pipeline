@@ -24,6 +24,7 @@ export {
   failVersion,
   LEASE_SECONDS,
   MAX_ATTEMPTS,
+  nextQueuedVersion,
   recordRun,
   retryVersion,
   sweepStranded,

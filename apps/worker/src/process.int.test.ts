@@ -1,5 +1,5 @@
 import { type ExtractJob, FIELDS, jobOptions } from "@drp/core";
-import { connect, createDocument, type Db, getDocument } from "@drp/db";
+import { connect, createDocument, createVersion, type Db, getDocument } from "@drp/db";
 import { prepareTestDatabase, resetTestDatabase } from "@drp/db/testing";
 import { Queue, Worker } from "bullmq";
 import { Redis } from "ioredis";
@@ -74,4 +74,18 @@ test("through BullMQ: a duplicate enqueue is processed once and the version ends
     producer.disconnect();
     consumer.disconnect();
   }
+});
+
+test("when a version settles, the next queued version of the same document is enqueued at once", async () => {
+  const { documentId, versionId: v1 } = await createDocument(db, { type: "invoice", title: "t", pdf });
+  const v2 = (await createVersion(db, documentId, pdf))!.versionId;
+  const enqueued: number[] = [];
+  const enqueue = (id: number) => Promise.resolve(void enqueued.push(id));
+
+  expect(await processVersion({ db, extract: fakeExtractor(0), enqueue }, v2)).toBe("skipped");
+  expect(enqueued).toEqual([]);
+  expect(await processVersion({ db, extract: fakeExtractor(0, { fail: true }), enqueue }, v1)).toBe("failed");
+  expect(enqueued).toEqual([v2]);
+  expect(await processVersion({ db, extract: fakeExtractor(0), enqueue }, v2)).toBe("extracted");
+  expect(enqueued).toEqual([v2]);
 });

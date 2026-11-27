@@ -222,3 +222,11 @@ export async function retryVersion(
     return "queued";
   });
 }
+
+export async function nextQueuedVersion(db: Db, documentId: string): Promise<number | null> {
+  const [row] = await db.execute<{ id: number }>(sql`
+    select id from document_versions
+    where document_id = ${documentId} and status = 'queued'
+    order by version_number limit 1`);
+  return row ? Number(row.id) : null;
+}
