@@ -1,0 +1,122 @@
+# Document Review Pipeline
+
+PDFs go in, Claude extracts the fields for each document type, and a reviewer approves or corrects every value beside the exact passage it came from. When a revised PDF arrives, reviews whose evidence did not change carry over; changed values go back to the reviewer with the previous value and review beside them.
+
+Design decisions, with the reasoning behind each: [docs/decisions.md](docs/decisions.md). Build plan and requirement checklist: [docs/plan.md](docs/plan.md).
+
+## Run it
+
+```sh
+cp .env.example .env        # then set ANTHROPIC_API_KEY in .env
+docker compose up
+```
+
+Open http://localhost:5173. The API is on http://localhost:3000.
+
+`docker compose up` builds the image, runs migrations, seeds version 1 of the three fixture documents, and starts the API, the worker and the UI. The worker picks the seeded documents up as soon as it boots.
+
+**What to click first**
+
+1. Open the invoice. Every value sits beside its evidence quote; gaps show why they are empty.
+2. Approve the values, correct one (say the vendor name), and watch the progress counts.
+3. On the same page, upload `fixtures/documents/invoice-001.v2.pdf` as a new version. When it finishes, three reviews are marked carried over and exactly two values (due date and total) are back to pending, each showing the version 1 value and review beside it.
+4. Open the market report: `median_household_income` is a gap, because the report never states it.
+
+**Without an API key** the documents end up `failed` with "ANTHROPIC_API_KEY is not set". Add the key, run `docker compose up -d` so the worker sees it, and press Retry. `FAKE_LLM=1 FAKE_LLM_DELAY_MS=30000 docker compose up` swaps the model for a slow fake that never calls the API; it exists to exercise the restart and flush behaviour, not to demo carry-over.
+
+**Tests**
+
+```sh
+pnpm install
+pnpm turbo run build typecheck lint test        # unit tests; no Docker needed
+docker compose up -d postgres redis
+pnpm test:integration                           # runs against a separate drp_test database
+```
+
+No test calls the real LLM API.
+
+## Layout
+
+```
+apps/api       Fastify HTTP API. Writes to Postgres and enqueues jobs. Never calls the LLM.
+apps/worker    BullMQ worker: PDF parsing, the Claude call, evidence checks, recovery sweeper.
+apps/web       React + Vite review UI, served by vite preview with an /api proxy.
+packages/db    Drizzle schema and migrations, seed, and every SQL query (raw SQL via the sql template).
+packages/core  Pure logic with no I/O: field definitions, whitespace and value normalization,
+               the evidence check and the "unchanged" rule.
+```
+
+Why these boundaries:
+
+- **API and worker are separate processes**, so killing the worker mid-extraction never takes uploads down, and the API's dependency tree has no LLM SDK in it.
+- **All SQL lives in `packages/db`.** Both apps go through the same claim, completion and review functions, so the rules that keep data consistent (locks, fences, constraints) live in one place.
+- **`packages/core` holds the logic most likely to be wrong in a subtle way.** It has no I/O, so it gets the densest unit tests.
+
+Turbo runs `build`, `typecheck`, `lint` (type-aware ESLint) and `test` in dependency order. `test:integration` is a separate, uncached task that runs one package at a time, because the packages share one test database.
+
+## Schema
+
+```
+documents ──< document_versions ──< extracted_values ──< reviews
+                     │                      │                │
+                     └──< extraction_runs   └─ previous_value_id   └─ source_review_id
+```
+
+| Table | What it holds | Why |
+| --- | --- | --- |
+| `documents` | id, type, title | The stable identity across versions. Its row is also the lock that serializes carry-over and reviews. |
+| `document_versions` | PDF bytes, parsed text, status, attempts, lease, claim token | One row per upload, never overwritten, so old versions stay queryable. Status lives here, not in Redis. The parsed text is stored, so version N's evidence is always checked against version N's text. |
+| `extracted_values` | one row per expected field: value or gap reason, evidence quote, `previous_value_id`, `changed` | `unique (version_id, field_key)` makes duplicate values impossible. A CHECK requires each row to be either a value with evidence or a gap with a reason. |
+| `reviews` | approve or correct, corrected value, note, origin (`reviewer` or `carried_over`), `source_review_id` | Append-only. The current review is the latest one by `(created_at, id)`. A carried-over review is a new row on the new value that points at the review it was copied from. |
+| `extraction_runs` | prompt, raw response, error per attempt | Append-only debugging log, including runs whose result was thrown away because another worker took over. |
+
+A correction never replaces the extracted value; it sits beside it in `reviews`. The extracted value and its quote are the provenance (what the model read and where), so they are never mutated. Progress counts are derived in SQL from the current review of each value, never stored.
+
+## How extraction is coordinated
+
+**Postgres decides; Redis only carries wake-up calls.** Every job in Redis is just "look at version N" (job id `version-N`), and a worker does nothing until Postgres agrees.
+
+1. **Upload.** The API commits the version as `queued`, then enqueues without waiting on Redis. If Redis is down, the upload still returns 201.
+2. **Claim.** A single `UPDATE ... RETURNING` moves the version to `extracting`. It sets a fresh claim token and a 60-second lease and counts the attempt. It only succeeds if the version is `queued` (or its lease has expired) and no earlier version of the same document is still `queued` or `extracting`.
+3. **Heartbeat.** While the model runs, the worker extends the lease every 20 seconds, fenced on its token. If the token no longer matches, another worker has taken over: the extraction is aborted.
+4. **Finish.** One transaction locks the document row, sets `extracted` only if the claim token still matches, and inserts the values and carried-over reviews. A failure sets `failed` with a reason, fenced the same way.
+5. **Sweep.** On boot and every 30 seconds the worker re-enqueues every version that is `queued`, or `extracting` with an expired lease. After 3 attempts a version is marked `failed` instead.
+
+| What fails | What happens |
+| --- | --- |
+| Redis down at upload | 201 anyway; the sweeper enqueues the version once Redis is back. |
+| `FLUSHALL`, then restart | Nothing lost: values, reviews and statuses are in Postgres. The sweeper re-enqueues anything mid-flight. In a run with a 30-second fake extraction, 31 existing values were untouched and the stranded version finished 91 seconds after the restart. |
+| Worker killed mid-extraction | The lease expires and the version is reclaimed; same 91 seconds in the test. Note that Docker treats `docker kill` as a manual stop, so a killed container has to be started again (`docker compose up -d`). For crashes, the api, worker and web services have `restart: unless-stopped`. |
+| Two workers on one version | Only the current claim token can write. The other worker's result is discarded and logged as a stale run. |
+| LLM error, timeout or refusal | `failed` with the reason, plus a logged run with the prompt. Retry with `POST /versions/:id/retry`, or the Retry button. |
+| Same version extracted twice | The claim lets one run through, the fenced write lets one commit, and the unique constraint backs both. |
+
+## Decisions the brief left open
+
+Each is argued in [docs/decisions.md](docs/decisions.md); the short version:
+
+- **What "unchanged" means.** A field carries its review only if the old version's evidence quote still appears in the new version's text (whitespace-normalized, case-sensitive, wherever it now sits) and the values are equal (case-insensitive for text, canonical form for dates, money and numbers). The old quote is checked against the new text, not against the new quote, because the model may pick a different span for the same value. Anything else goes back to pending. A gap never carries, but a reviewed gap shows its previous review.
+- **New version while the previous one is extracting: queue.** The upload is accepted and waits behind the earlier version, so carry-over always compares against a finished version. Rejecting loses the upload; superseding means cancelling an LLM call mid-flight for no gain at this size.
+- **Corrections live beside the value**, not in place of it (see Schema).
+- **Only the newest extracted version takes reviews.** A review racing a carry-over either lands first and is carried, or lands after and gets a 409; both take the document lock.
+- **Polling, not streaming.** The UI polls every 2 seconds, and only while something is queued or extracting. Extraction takes seconds and there is one reviewer, so a push channel would add moving parts without changing what anyone sees.
+- **The model.** Claude Haiku 5.5 with one forced, strict tool whose schema is built from `expected-fields.json`, so every field comes back as value, evidence and not-found reason. Thinking is off; a one-page extraction does not need it. The model is told to copy values exactly; normalization happens afterwards in code.
+- **No automatic retries in the worker.** The SDK retries transient API errors. Anything else becomes a visible `failed` with a Retry button, rather than a silent loop.
+- **PDFs are stored in Postgres** (`bytea`): one system of record, at this size.
+
+## What I cut, and what I would do next
+
+- **No browser tests.** The UI's display logic is unit-tested; the components are not. Next: a few Playwright flows (review, upload v2, retry).
+- **No quote highlighting** inside the full document text.
+- **No auth, no pagination, no deploy.**
+- **`FAKE_LLM` leaves the parsed text empty**, so carry-over always reports "changed" under it. It is only meant for recovery tests.
+- **A version whose worker is gone shows `extracting`** until a worker comes back and reclaims it. Next: show "stalled" when the lease has expired.
+- **Values are shown in canonical form** (`5230.29`, `2025-10-14`), without currency or locale formatting.
+
+## At 10,000 documents
+
+- **PDFs move to object storage** (S3 or similar), with a key column; Postgres keeps metadata and parsed text.
+- **The list endpoint gets pagination.** Progress is currently computed for every document on each request; at that size it becomes a paginated query or a per-version summary kept up to date in the review transaction.
+- **Partial indexes** on `document_versions (status)` for the sweeper and the claim; `extraction_runs` gets a retention policy.
+- **More workers.** The claim and fence already make concurrent workers safe; the limit becomes the Anthropic rate limit, so add a BullMQ rate limiter and back off on 429s. Bulk re-extractions go through the Message Batches API at half the cost. The system prompt and tool schema are a stable prefix worth caching.
+- **The UI** moves from polling to SSE or conditional requests once many reviewers watch many documents at once.
