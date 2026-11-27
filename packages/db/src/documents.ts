@@ -1,0 +1,99 @@
+import { sql } from "drizzle-orm";
+import { randomUUID } from "node:crypto";
+import type { Db } from "./client.js";
+
+export interface VersionSummary {
+  id: number;
+  number: number;
+  status: "queued" | "extracting" | "extracted" | "failed";
+  lastError: string | null;
+}
+
+export interface ValueView {
+  id: number;
+  fieldKey: string;
+  value: string | null;
+  evidenceQuote: string | null;
+  gapReason: string | null;
+}
+
+export interface DocumentView {
+  id: string;
+  type: string;
+  title: string;
+  currentVersion: VersionSummary;
+  versions: VersionSummary[];
+  values: { versionNumber: number; items: ValueView[] } | null;
+}
+
+export async function createDocument(
+  db: Db,
+  input: { type: string; title: string; pdf: Buffer },
+): Promise<{ documentId: string; versionId: number; versionNumber: number }> {
+  const documentId = `doc-${randomUUID()}`;
+  return db.transaction(async (tx) => {
+    await tx.execute(sql`
+      insert into documents (id, type, title) values (${documentId}, ${input.type}, ${input.title})`);
+    const [row] = await tx.execute<{ id: number }>(sql`
+      insert into document_versions (document_id, version_number, pdf_bytes)
+      values (${documentId}, 1, ${input.pdf})
+      returning id`);
+    return { documentId, versionId: Number(row!.id), versionNumber: 1 };
+  });
+}
+
+export async function getDocument(
+  db: Db,
+  id: string,
+  versionNumber?: number,
+): Promise<DocumentView | null> {
+  const [doc] = await db.execute<{ id: string; type: string; title: string }>(sql`
+    select id, type, title from documents where id = ${id}`);
+  if (!doc) return null;
+
+  const versions = (
+    await db.execute<{
+      id: number;
+      number: number;
+      status: VersionSummary["status"];
+      last_error: string | null;
+    }>(sql`
+      select id, version_number as number, status, last_error
+      from document_versions where document_id = ${id} order by version_number`)
+  ).map((v) => ({ id: Number(v.id), number: v.number, status: v.status, lastError: v.last_error }));
+
+  const source =
+    versionNumber === undefined
+      ? versions.findLast((v) => v.status === "extracted")
+      : versions.find((v) => v.number === versionNumber);
+
+  let values: DocumentView["values"] = null;
+  if (source) {
+    const items = await db.execute<{
+      id: number;
+      field_key: string;
+      value: string | null;
+      evidence_quote: string | null;
+      gap_reason: string | null;
+    }>(sql`
+      select id, field_key, value, evidence_quote, gap_reason
+      from extracted_values where version_id = ${source.id} order by id`);
+    values = {
+      versionNumber: source.number,
+      items: items.map((r) => ({
+        id: Number(r.id),
+        fieldKey: r.field_key,
+        value: r.value,
+        evidenceQuote: r.evidence_quote,
+        gapReason: r.gap_reason,
+      })),
+    };
+  }
+
+  return {
+    ...doc,
+    currentVersion: versions[versions.length - 1]!,
+    versions,
+    values,
+  };
+}
