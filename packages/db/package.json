@@ -22,6 +22,7 @@
     "db:generate": "drizzle-kit generate --dialect postgresql --schema src/schema.ts --out drizzle"
   },
   "dependencies": {
+    "@drp/core": "workspace:^",
     "drizzle-orm": "^0.45.4",
     "postgres": "^4.1.1"
   },

@@ -101,6 +101,9 @@ importers:
 
   packages/db:
     dependencies:
+      '@drp/core':
+        specifier: workspace:^
+        version: link:../core
       drizzle-orm:
         specifier: ^0.45.4
         version: 0.45.4(@opentelemetry/api@1.10.0)(postgres@4.1.1)

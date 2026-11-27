@@ -12,6 +12,7 @@ export {
   type Claim,
   claimVersion,
   completeVersion,
+  createVersion,
   extendLease,
   failVersion,
   LEASE_SECONDS,

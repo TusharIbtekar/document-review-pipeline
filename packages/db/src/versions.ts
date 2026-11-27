@@ -1,3 +1,4 @@
+import { compareField, type DocumentType, FIELDS } from "@drp/core";
 import { sql } from "drizzle-orm";
 import type { Db } from "./client.js";
 
@@ -64,23 +65,89 @@ export async function completeVersion(
 ): Promise<boolean> {
   return db.transaction(async (tx) => {
     await tx.execute(sql`select 1 from documents where id = ${claim.documentId} for update`);
-    const updated = await tx.execute(sql`
+    const [updated] = await tx.execute<{ version_number: number }>(sql`
       update document_versions
       set status = 'extracted', parsed_text = ${result.parsedText}, lease_expires_at = null
       where id = ${claim.versionId} and claim_token = ${claim.token} and status = 'extracting'
-      returning id`);
-    if (updated.length === 0) return false;
+      returning version_number`);
+    if (!updated) return false;
+    if (result.values.length === 0) return true;
 
-    if (result.values.length > 0) {
-      const rows = result.values.map(
-        (v) =>
-          sql`(${claim.versionId}, ${v.fieldKey}, ${v.value}, ${v.evidenceQuote}, ${v.gapReason})`,
-      );
+    const previous = new Map(
+      (
+        await tx.execute<PreviousValue>(sql`
+          select ev.id, ev.field_key, ev.value, ev.evidence_quote, r.id as review_id
+          from extracted_values ev
+          left join lateral (
+            select id from reviews where value_id = ev.id
+            order by created_at desc, id desc limit 1
+          ) r on true
+          where ev.version_id = (
+            select id from document_versions
+            where document_id = ${claim.documentId}
+              and version_number < ${updated.version_number}
+              and status = 'extracted'
+            order by version_number desc limit 1)`)
+      ).map((p) => [p.field_key, p]),
+    );
+
+    const fields = FIELDS[claim.documentType as DocumentType] ?? [];
+    const planned = result.values.map((v) => {
+      const prev = previous.get(v.fieldKey);
+      const type = fields.find((f) => f.field === v.fieldKey)?.type ?? "string";
+      const cmp = prev
+        ? compareField(type, { value: prev.value, evidenceQuote: prev.evidence_quote }, v, result.parsedText ?? "")
+        : { changed: false, canCarry: false };
+      return { v, prev, cmp };
+    });
+
+    const inserted = await tx.execute<{ id: number; field_key: string }>(sql`
+      insert into extracted_values
+        (version_id, field_key, value, evidence_quote, gap_reason, previous_value_id, changed)
+      values ${sql.join(
+        planned.map(
+          ({ v, prev, cmp }) =>
+            sql`(${claim.versionId}, ${v.fieldKey}, ${v.value}, ${v.evidenceQuote}, ${v.gapReason},
+                 ${prev?.id ?? null}, ${cmp.changed})`,
+        ),
+        sql`, `,
+      )}
+      returning id, field_key`);
+
+    const newIds = new Map(inserted.map((r) => [r.field_key, Number(r.id)]));
+    for (const { v, prev, cmp } of planned) {
+      if (!cmp.canCarry || prev?.review_id == null) continue;
       await tx.execute(sql`
-        insert into extracted_values (version_id, field_key, value, evidence_quote, gap_reason)
-        values ${sql.join(rows, sql`, `)}`);
+        insert into reviews (value_id, action, corrected_value, note, origin, source_review_id)
+        select ${newIds.get(v.fieldKey)}, action, corrected_value, note, 'carried_over', id
+        from reviews where id = ${prev.review_id}`);
     }
     return true;
+  });
+}
+
+type PreviousValue = {
+  id: number;
+  field_key: string;
+  value: string | null;
+  evidence_quote: string | null;
+  review_id: number | null;
+};
+
+export async function createVersion(
+  db: Db,
+  documentId: string,
+  pdf: Buffer,
+): Promise<{ documentId: string; versionId: number; versionNumber: number } | null> {
+  return db.transaction(async (tx) => {
+    const [doc] = await tx.execute(sql`select id from documents where id = ${documentId} for update`);
+    if (!doc) return null;
+    const [row] = await tx.execute<{ id: number; version_number: number }>(sql`
+      insert into document_versions (document_id, version_number, pdf_bytes)
+      select ${documentId}, coalesce(max(version_number), 0) + 1, ${pdf}
+      from document_versions where document_id = ${documentId}
+      returning id, version_number`);
+    return { documentId, versionId: Number(row!.id), versionNumber: row!.version_number };
   });
 }
 
