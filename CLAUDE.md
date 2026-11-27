@@ -22,6 +22,7 @@ Revised versions are re-extracted, and reviews whose evidence is unchanged carry
 pnpm install
 pnpm turbo run build
 pnpm turbo run test
+pnpm test:integration   # needs: docker compose up -d postgres redis
 pnpm turbo run lint
 pnpm turbo run typecheck
 docker compose up

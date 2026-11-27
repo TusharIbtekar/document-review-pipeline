@@ -23,6 +23,14 @@ services:
       interval: 2s
       retries: 15
 
+  migrate:
+    build: .
+    command: pnpm --filter @drp/db migrate
+    environment:
+      DATABASE_URL: postgres://drp@postgres:5432/drp
+    depends_on:
+      postgres: { condition: service_healthy }
+
   api:
     build: .
     command: pnpm --filter @drp/api start
@@ -36,7 +44,7 @@ services:
     ports:
       - "3000:3000"
     depends_on:
-      postgres: { condition: service_healthy }
+      migrate: { condition: service_completed_successfully }
       redis: { condition: service_healthy }
 
   worker:
@@ -49,7 +57,7 @@ services:
       DATABASE_URL: postgres://drp@postgres:5432/drp
       REDIS_URL: redis://redis:6379
     depends_on:
-      postgres: { condition: service_healthy }
+      migrate: { condition: service_completed_successfully }
       redis: { condition: service_healthy }
 
   web:
