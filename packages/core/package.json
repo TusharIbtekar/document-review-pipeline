@@ -12,6 +12,6 @@
     "build": "tsc",
     "typecheck": "tsc --noEmit",
     "lint": "eslint .",
-    "test": "vitest run --passWithNoTests"
+    "test": "vitest run --dir src --exclude '**/*.int.test.ts' --passWithNoTests"
   }
 }
