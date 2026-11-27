@@ -6,13 +6,20 @@
     ".": {
       "types": "./dist/index.d.ts",
       "default": "./dist/index.js"
+    },
+    "./testing": {
+      "types": "./dist/testing.d.ts",
+      "default": "./dist/testing.js"
     }
   },
   "scripts": {
     "build": "tsc",
     "typecheck": "tsc --noEmit",
     "lint": "eslint .",
-    "test": "vitest run --passWithNoTests"
+    "test": "vitest run --dir src --exclude '**/*.int.test.ts' --passWithNoTests",
+    "test:integration": "vitest run --dir src --no-file-parallelism int.test",
+    "migrate": "node dist/main.js",
+    "db:generate": "drizzle-kit generate --dialect postgresql --schema src/schema.ts --out drizzle"
   },
   "dependencies": {
     "drizzle-orm": "^0.45.4",

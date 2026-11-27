@@ -6,7 +6,7 @@
     "build": "vite build",
     "typecheck": "tsc --noEmit",
     "lint": "eslint .",
-    "test": "vitest run --passWithNoTests",
+    "test": "vitest run --dir src --exclude '**/*.int.test.ts' --passWithNoTests",
     "dev": "vite",
     "start": "vite preview --host 0.0.0.0 --port 5173"
   },
