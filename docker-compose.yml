@@ -33,6 +33,7 @@ services:
 
   api:
     build: .
+    restart: unless-stopped
     command: pnpm --filter @drp/api start
     env_file:
       - path: .env
@@ -49,6 +50,7 @@ services:
 
   worker:
     build: .
+    restart: unless-stopped
     command: pnpm --filter @drp/worker start
     env_file:
       - path: .env
@@ -64,6 +66,7 @@ services:
 
   web:
     build: .
+    restart: unless-stopped
     command: pnpm --filter @drp/web start
     environment:
       API_URL: http://api:3000
