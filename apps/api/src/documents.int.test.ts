@@ -1,4 +1,4 @@
-import { claimVersion, completeVersion, connect, type Db, getDocument } from "@drp/db";
+import { claimVersion, completeVersion, connect, type Db, failVersion, getDocument } from "@drp/db";
 import { prepareTestDatabase, resetTestDatabase } from "@drp/db/testing";
 import { randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
@@ -73,4 +73,27 @@ test("GET /documents/:id names the version its values come from", async () => {
   expect((await app.inject(`/documents/${documentId}?version=2`)).statusCode).toBe(404);
   expect((await app.inject(`/documents/${documentId}?version=abc`)).statusCode).toBe(400);
   expect((await app.inject("/documents/nope")).statusCode).toBe(404);
+});
+
+test("POST /versions/:id/retry re-queues a failed version once, and refuses anything else", async () => {
+  const enqueued: number[] = [];
+  const app = buildApp({ db, enqueue: (id) => Promise.resolve(void enqueued.push(id)) });
+  const { documentId, versionId } = (
+    await app.inject({ method: "POST", url: "/documents", ...(await upload()) })
+  ).json<{ documentId: string; versionId: number }>();
+  const retry = () => app.inject({ method: "POST", url: `/versions/${versionId}/retry` });
+
+  expect((await retry()).statusCode).toBe(409);
+  await failVersion(db, (await claimVersion(db, versionId))!, "LLM error");
+
+  const ok = await retry();
+  expect(ok.statusCode).toBe(200);
+  expect(ok.json()).toEqual({ versionId, status: "queued" });
+  expect(await status(documentId)).toBe("queued");
+  expect(enqueued).toEqual([versionId, versionId]);
+
+  const again = await retry();
+  expect(again.statusCode).toBe(409);
+  expect(again.json<{ error: string }>().error).toMatch(/only a failed version/);
+  expect((await app.inject({ method: "POST", url: "/versions/999999/retry" })).statusCode).toBe(404);
 });

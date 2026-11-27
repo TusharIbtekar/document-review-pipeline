@@ -1,6 +1,6 @@
 import multipart from "@fastify/multipart";
 import { DOCUMENT_TYPES, isDocumentType } from "@drp/core";
-import { createDocument, type Db, getDocument, listDocuments } from "@drp/db";
+import { createDocument, type Db, getDocument, listDocuments, retryVersion } from "@drp/db";
 import Fastify from "fastify";
 
 export interface Deps {
@@ -47,6 +47,23 @@ export function buildApp(deps: Deps) {
   });
 
   app.get("/documents", () => listDocuments(deps.db));
+
+  app.post<{ Params: { id: string } }>("/versions/:id/retry", async (req, reply) => {
+    if (!/^[1-9]\d*$/.test(req.params.id)) return reply.code(404).send({ error: "version not found" });
+    const versionId = Number(req.params.id);
+    const result = await retryVersion(deps.db, versionId);
+    if (result === "not_found") return reply.code(404).send({ error: "version not found" });
+    if (result === "not_failed") {
+      return reply.code(409).send({ error: "only a failed version can be retried" });
+    }
+    if (result === "not_newest") {
+      return reply.code(409).send({ error: "a newer version of this document exists" });
+    }
+    deps.enqueue(versionId).catch((err: unknown) => {
+      req.log.warn({ err, versionId }, "enqueue failed; the sweeper will retry");
+    });
+    return { versionId, status: "queued" };
+  });
 
   app.get<{ Params: { id: string }; Querystring: { version?: string } }>(
     "/documents/:id",
