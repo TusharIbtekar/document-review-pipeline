@@ -10,11 +10,11 @@ Deadline: Saturday 28 November 2026, 23:59 UTC.
 - [x] 1. Migrations and seed
 - [x] 2. Upload, queue, worker with a fake LLM
 - [x] 3. Failure and recovery
-- [ ] 4. Real extraction
+- [x] 4. Real extraction
 - [x] 7a. UI: list and read-only detail
 - [x] 5. Review and progress
 - [x] 7b. UI: review actions
-- [ ] 6. New versions and carry-over
+- [x] 6. New versions and carry-over
 - [x] 7c. UI: carry-over and older versions
 - [ ] 8. README and submission
 
