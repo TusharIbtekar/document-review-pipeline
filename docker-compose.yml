@@ -65,6 +65,8 @@ services:
   web:
     build: .
     command: pnpm --filter @drp/web start
+    environment:
+      API_URL: http://api:3000
     ports:
       - "5173:5173"
     depends_on:

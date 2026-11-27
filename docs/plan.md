@@ -11,7 +11,7 @@ Deadline: Saturday 28 November 2026, 23:59 UTC.
 - [x] 2. Upload, queue, worker with a fake LLM
 - [x] 3. Failure and recovery
 - [ ] 4. Real extraction
-- [ ] 7a. UI: list and read-only detail
+- [x] 7a. UI: list and read-only detail
 - [ ] 5. Review and progress
 - [ ] 7b. UI: review actions
 - [ ] 6. New versions and carry-over
