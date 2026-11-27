@@ -9,7 +9,7 @@ Deadline: Saturday 28 November 2026, 23:59 UTC.
 - [x] Shell: workspace, turbo tasks, compose, empty apps and packages
 - [x] 1. Migrations and seed
 - [x] 2. Upload, queue, worker with a fake LLM
-- [ ] 3. Failure and recovery
+- [x] 3. Failure and recovery
 - [ ] 4. Real extraction
 - [ ] 7a. UI: list and read-only detail
 - [ ] 5. Review and progress
