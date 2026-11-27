@@ -97,3 +97,41 @@ test("POST /versions/:id/retry re-queues a failed version once, and refuses anyt
   expect(again.json<{ error: string }>().error).toMatch(/only a failed version/);
   expect((await app.inject({ method: "POST", url: "/versions/999999/retry" })).statusCode).toBe(404);
 });
+
+test("POST /documents/:id/versions adds version 2 as queued; it waits while version 1 is extracting", async () => {
+  const enqueued: number[] = [];
+  const app = buildApp({ db, enqueue: (id) => Promise.resolve(void enqueued.push(id)) });
+  const v1 = (await app.inject({ method: "POST", url: "/documents", ...(await upload()) })).json<{
+    documentId: string;
+    versionId: number;
+  }>();
+  const v1Claim = (await claimVersion(db, v1.versionId))!;
+
+  const res = await app.inject({
+    method: "POST",
+    url: `/documents/${v1.documentId}/versions`,
+    ...(await multipartBody({ file: { data: invoice, filename: "invoice-001.v2.pdf" } })),
+  });
+  expect(res.statusCode).toBe(201);
+  const v2 = res.json<{ versionId: number; versionNumber: number; status: string }>();
+  expect(v2).toMatchObject({ documentId: v1.documentId, versionNumber: 2, status: "queued" });
+  expect(enqueued).toEqual([v1.versionId, v2.versionId]);
+
+  expect(await claimVersion(db, v2.versionId)).toBeNull();
+  await completeVersion(db, v1Claim, { parsedText: "x", values: [] });
+  expect(await claimVersion(db, v2.versionId)).not.toBeNull();
+
+  const doc = (await app.inject(`/documents/${v1.documentId}`)).json<{ versions: { number: number }[] }>();
+  expect(doc.versions.map((v) => v.number)).toEqual([1, 2]);
+});
+
+test("POST /documents/:id/versions rejects a non-PDF and an unknown document", async () => {
+  const app = buildApp({ db, enqueue: () => Promise.resolve() });
+  const { documentId } = (await app.inject({ method: "POST", url: "/documents", ...(await upload()) })).json<{
+    documentId: string;
+  }>();
+  const notPdf = await multipartBody({ file: { data: Buffer.from("hello"), filename: "a.pdf" } });
+  expect((await app.inject({ method: "POST", url: `/documents/${documentId}/versions`, ...notPdf })).statusCode).toBe(400);
+  const pdf = await multipartBody({ file: { data: invoice, filename: "a.pdf" } });
+  expect((await app.inject({ method: "POST", url: "/documents/nope/versions", ...pdf })).statusCode).toBe(404);
+});
