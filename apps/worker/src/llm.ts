@@ -10,9 +10,9 @@ const SYSTEM = `You extract fields from the text of a business document for a hu
 For each requested field:
 - value: copy it exactly as written in the document, character for character. Do not reformat, convert or compute it.
 - evidence_quote: the shortest passage that contains the value, copied exactly and contiguously from the document text (usually the line or sentence it appears in).
-- not_found_reason: null when you found the value.
+- not_found_reason: an empty string when you found the value.
 
-If the document does not state a field, set value and evidence_quote to null and say briefly in not_found_reason what is missing. Never guess, infer or calculate a value that is not written in the document.`;
+If the document does not state a field, set value and evidence_quote to empty strings and say briefly in not_found_reason what is missing. Never guess, infer or calculate a value that is not written in the document.`;
 
 const TYPE_HINTS: Record<FieldType, string> = {
   string: "text",
@@ -37,14 +37,15 @@ export function buildRequest(
   fields: readonly FieldDef[],
   text: string,
 ): Anthropic.MessageCreateParamsNonStreaming {
+  // Plain strings, "" for not found: strict schemas allow at most 16 nullable (union) properties in total.
   const fieldSchema = {
     type: "object",
     additionalProperties: false,
     required: ["value", "evidence_quote", "not_found_reason"],
     properties: {
-      value: { type: ["string", "null"] },
-      evidence_quote: { type: ["string", "null"] },
-      not_found_reason: { type: ["string", "null"] },
+      value: { type: "string" },
+      evidence_quote: { type: "string" },
+      not_found_reason: { type: "string" },
     },
   };
   const fieldList = fields.map((f) => `- ${f.field}: ${TYPE_HINTS[f.type]}`).join("\n");

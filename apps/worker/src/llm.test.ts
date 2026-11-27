@@ -27,6 +27,12 @@ test("the request forces one strict tool whose schema requires every expected fi
   expect(JSON.stringify(req.messages)).toContain("<document>\\nthe document text\\n</document>");
 });
 
+test("the tool schema has no union-typed properties, even for the type with the most fields", () => {
+  const widest = Object.values(FIELDS).reduce((a, b) => (b.length > a.length ? b : a));
+  const schema = JSON.stringify((buildRequest("x", widest, "t").tools![0] as Anthropic.Tool).input_schema);
+  expect(schema).not.toMatch(/"type":\[|anyOf|oneOf/);
+});
+
 test("readAnswer returns the tool input and rejects refusals, truncation and missing calls", () => {
   const input = { tenant_name: { value: "Dana Okafor", evidence_quote: "Dana Okafor", not_found_reason: null } };
   const call: Anthropic.ToolUseBlock = {
