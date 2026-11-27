@@ -31,6 +31,8 @@ describe("normalizeValue", () => {
     ["number", "1,200", "1200"],
     ["number", "007", "7"],
     ["number", "12.50", "12.5"],
+    ["number", "twenty-four (24)", "24"],
+    ["number", "one thousand two hundred (1,200)", "1200"],
 
     ["date", "2025-09-14", "2025-09-14"],
     ["date", "March 1, 2025", "2025-03-01"],
@@ -57,7 +59,8 @@ describe("normalizeValue", () => {
     ["percent", "1,200%"],
     ["percent", ".5%"],
     ["number", "twenty-four"],
-    ["number", "twenty-four (24)"],
+    ["number", "twelve (12) or twenty-four (24)"],
+    ["number", "about twelve (12,00)"],
     ["number", "12,00"],
     ["date", "2025-02-30"],
     ["date", "2025-02-29"],

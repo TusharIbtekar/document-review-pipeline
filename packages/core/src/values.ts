@@ -64,6 +64,12 @@ function canonicalDate(s: string): string | null {
   return [String(y).padStart(4, "0"), String(m).padStart(2, "0"), String(d).padStart(2, "0")].join("-");
 }
 
+// Legal documents write numbers as "twenty-four (24)"; take the digits when exactly one such group exists.
+function numberInParentheses(s: string): string | null {
+  const groups = [...s.matchAll(/\(\s*(-?[\d,]+(?:\.\d+)?)\s*\)/g)];
+  return groups.length === 1 ? canonicalDecimal(groups[0]![1]!, true) : null;
+}
+
 export function normalizeValue(type: FieldType, raw: string): string {
   const s = raw.trim();
   switch (type) {
@@ -74,7 +80,7 @@ export function normalizeValue(type: FieldType, raw: string): string {
     case "percent":
       return canonicalDecimal(s.replace(/[%\s]/g, ""), false) ?? s;
     case "number":
-      return canonicalDecimal(s.replace(/\s/g, ""), true) ?? s;
+      return canonicalDecimal(s.replace(/\s/g, ""), true) ?? numberInParentheses(s) ?? s;
     case "date":
       return canonicalDate(s) ?? s;
   }

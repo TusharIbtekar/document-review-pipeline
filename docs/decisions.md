@@ -168,7 +168,7 @@ The version-ordering rule lives in this claim, not in Redis, so it holds after a
 
 Anything else goes to pending.
 
-**Value normalization.** Values are stored in canonical form by field type (`expected-fields.json`): money and percent as decimal strings, dates as ISO `yyyy-mm-dd`, numbers as decimals, strings trimmed. If normalization fails, the trimmed string is kept as the value (not a gap). Every expected field gets a row: a field missing from the model's answer is a gap ("the model did not return this field"). The prompt tells the model to copy each value exactly as written in the document. The raw LLM output stays in `extraction_runs.raw_response`.
+**Value normalization.** Values are stored in canonical form by field type (`expected-fields.json`): money and percent as decimal strings, dates as ISO `yyyy-mm-dd`, numbers as decimals (a number written as words with digits in parentheses, like `twenty-four (24)`, takes the digits), strings trimmed. If normalization fails, the trimmed string is kept as the value (not a gap). Every expected field gets a row: a field missing from the model's answer is a gap ("the model did not return this field"). The prompt tells the model to copy each value exactly as written in the document. The raw LLM output stays in `extraction_runs.raw_response`.
 
 **What carries.** Only reviews on non-gap values that pass the unchanged test.
 - Gap in either version: pending. `changed = false` only if both are gaps. A reviewed gap that is still a gap in the next version is pending too, with the previous review shown beside it.
