@@ -2,6 +2,7 @@ import multipart from "@fastify/multipart";
 import { DOCUMENT_TYPES, isDocumentType } from "@drp/core";
 import { createDocument, createVersion, type Db, getDocument, listDocuments, retryVersion } from "@drp/db";
 import Fastify, { type FastifyRequest } from "fastify";
+import { registerReviewRoutes } from "./reviews.js";
 
 export interface Deps {
   db: Db;
@@ -95,6 +96,8 @@ export function buildApp(deps: Deps) {
       return doc;
     },
   );
+
+  registerReviewRoutes(app, deps);
 
   return app;
 }

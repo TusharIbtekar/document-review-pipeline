@@ -1,6 +1,7 @@
 import { sql } from "drizzle-orm";
 import { randomUUID } from "node:crypto";
 import type { Db } from "./client.js";
+import { currentReviewJoin, type Progress, progressByDocument, type ReviewView } from "./reviews.js";
 
 export interface VersionSummary {
   id: number;
@@ -15,6 +16,7 @@ export interface ValueView {
   value: string | null;
   evidenceQuote: string | null;
   gapReason: string | null;
+  review: ReviewView | null;
 }
 
 export interface DocumentView {
@@ -44,7 +46,9 @@ export async function createDocument(
 
 export async function listDocuments(
   db: Db,
-): Promise<{ id: string; type: string; title: string; currentVersion: VersionSummary }[]> {
+): Promise<
+  { id: string; type: string; title: string; currentVersion: VersionSummary; progress: Progress }[]
+> {
   const rows = await db.execute<{
     id: string;
     type: string;
@@ -62,6 +66,7 @@ export async function listDocuments(
       order by version_number desc limit 1
     ) v on true
     order by d.created_at, d.id`);
+  const progress = await progressByDocument(db);
   return rows.map((r) => ({
     id: r.id,
     type: r.type,
@@ -72,6 +77,7 @@ export async function listDocuments(
       status: r.status,
       lastError: r.last_error,
     },
+    progress: progress.get(r.id)!,
   }));
 }
 
@@ -108,9 +114,19 @@ export async function getDocument(
       value: string | null;
       evidence_quote: string | null;
       gap_reason: string | null;
+      review_id: number | null;
+      action: ReviewView["action"] | null;
+      corrected_value: string | null;
+      note: string | null;
+      origin: ReviewView["origin"] | null;
+      review_created_at: string | null;
     }>(sql`
-      select id, field_key, value, evidence_quote, gap_reason
-      from extracted_values where version_id = ${source.id} order by id`);
+      select ev.id, ev.field_key, ev.value, ev.evidence_quote, ev.gap_reason,
+             r.id as review_id, r.action, r.corrected_value, r.note, r.origin,
+             r.created_at as review_created_at
+      from extracted_values ev
+      ${currentReviewJoin}
+      where ev.version_id = ${source.id} order by ev.id`);
     values = {
       versionNumber: source.number,
       items: items.map((r) => ({
@@ -119,6 +135,17 @@ export async function getDocument(
         value: r.value,
         evidenceQuote: r.evidence_quote,
         gapReason: r.gap_reason,
+        review:
+          r.review_id === null
+            ? null
+            : {
+                id: Number(r.review_id),
+                action: r.action!,
+                correctedValue: r.corrected_value,
+                note: r.note,
+                origin: r.origin!,
+                createdAt: new Date(r.review_created_at!).toISOString(),
+              },
       })),
     };
   }

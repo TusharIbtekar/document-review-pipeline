@@ -7,6 +7,13 @@ export {
   type ValueView,
   type VersionSummary,
 } from "./documents.js";
+export {
+  addReview,
+  getProgress,
+  type Progress,
+  type ReviewInput,
+  type ReviewView,
+} from "./reviews.js";
 export { seed } from "./seed.js";
 export {
   type Claim,

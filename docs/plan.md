@@ -12,7 +12,7 @@ Deadline: Saturday 28 November 2026, 23:59 UTC.
 - [x] 3. Failure and recovery
 - [ ] 4. Real extraction
 - [x] 7a. UI: list and read-only detail
-- [ ] 5. Review and progress
+- [x] 5. Review and progress
 - [ ] 7b. UI: review actions
 - [ ] 6. New versions and carry-over
 - [ ] 7c. UI: carry-over and older versions
