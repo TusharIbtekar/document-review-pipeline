@@ -1,6 +1,6 @@
 # Decisions
 
-Running log of design decisions. "Open" items are not decided yet.
+Running log of design decisions.
 
 ## 1. Stack
 
@@ -13,7 +13,7 @@ Running log of design decisions. "Open" items are not decided yet.
 | Database   | Postgres via Drizzle; schema/migrations in Drizzle, queries as raw SQL (`sql` template) |
 | UI         | React + Vite                                              |
 | Tests      | Vitest                                                    |
-| LLM        | Anthropic Claude Haiku 5.5 (`claude-haiku-5-5`) via `@anthropic-ai/sdk`, structured output through a tool schema built from `expected-fields.json` |
+| LLM        | Anthropic Claude Haiku 5.5 (`claude-haiku-5-5`) via `@anthropic-ai/sdk`, structured output through one forced, strict tool whose schema is built from `expected-fields.json`; thinking disabled (a one-page extraction doesn't need it) |
 | PDF parser | unpdf                                                     |
 | Upload     | `@fastify/multipart` for the PDF upload routes            |
 
@@ -96,10 +96,10 @@ Debugging record of every LLM call, including runs whose result was discarded be
 | version_id        | FK `document_versions.id` |
 | field_key         | e.g. `total_amount` |
 | value             | Canonical form per field type (section 6); null when the field is a gap |
-| evidence_quote    | Must appear in the version's `parsed_text` (whitespace-normalized), else stored as a gap |
+| evidence_quote    | Must appear in the version's `parsed_text` (whitespace-normalized), else stored as a gap. A gap whose quote failed the check keeps that quote, for debugging; the UI never shows it as evidence |
 | gap_reason        | Set when `value` is null (not found, or evidence failed validation) |
 | previous_value_id | FK `extracted_values.id`: same field in the carry-over source version (section 6). Null when no earlier extracted version exists |
-| changed           | false only when the field passes the "unchanged" test (section 6) or both versions are gaps |
+| changed           | false only when the field passes the "unchanged" test (section 6) or both versions are gaps; always false when there is no earlier extracted version |
 
 `UNIQUE (version_id, field_key)`: extracting the same version twice cannot duplicate values, however the second run happens.
 
@@ -142,7 +142,7 @@ The version-ordering rule lives in this claim, not in Redis, so it holds after a
 
 **Fake extractor.** Off by default. Turned on only by `FAKE_LLM=1` (with `FAKE_LLM_DELAY_MS` and `FAKE_LLM_FAIL=1`), for tests and for exercising kill and flush without a key. A missing API key never falls back to it: that case is `failed` (section 8).
 
-**Final write, success.** One transaction: lock the document row (section 7), `UPDATE document_versions SET status = 'extracted' ... WHERE id = $1 AND claim_token = $token`; if zero rows, roll back and record the run as stale in `extraction_runs`. Otherwise insert the values and the carried-over reviews in the same transaction.
+**Final write, success.** One transaction: lock the document row (section 7), `UPDATE document_versions SET status = 'extracted' ... WHERE id = $1 AND claim_token = $token`; if zero rows, roll back and record the run as stale in `extraction_runs` (its `error` says the claim was lost). Otherwise insert the values and the carried-over reviews in the same transaction.
 
 **Final write, failure.** Setting `status = failed` and `last_error` is fenced on `claim_token` the same way, so a stale worker cannot mark a version failed after another worker has taken it over.
 
@@ -151,6 +151,10 @@ The version-ordering rule lives in this claim, not in Redis, so it holds after a
 **Finished jobs are removed.** A job still in Redis blocks a new add with the same id ("if you add a job with an existing id then that job will just be ignored"; removed jobs "will not be considered as duplicates", same page). Jobs use `removeOnComplete: true` and `removeOnFail: true`, so a retry or sweeper re-enqueue is never silently dropped. Not count/age limits: those clean up lazily (https://docs.bullmq.io/guide/queues/auto-removal-of-jobs), so a finished job could keep blocking its id.
 
 **Sweeper.** Runs on worker boot and every ~30s. Re-enqueues every version that is `queued`, or `extracting` with an expired lease. Versions blocked by an earlier version are enqueued too; their claim no-ops and the next sweep picks them up once the earlier version settles. A version that reaches 3 attempts without finishing goes to `failed` ("worker crashed 3 times").
+
+**Next version.** When a version settles (`extracted` or `failed`), the worker enqueues the document's next `queued` version at once, so it doesn't wait up to 30s for the sweep. A failed enqueue there is ignored; the sweeper is the fallback.
+
+**Restarts.** `api`, `worker` and `web` have `restart: unless-stopped`, which covers crashes. Docker treats `docker kill` and `docker compose kill` as a manual stop, so a killed container stays down until it is started again (`docker compose up -d`); recovery then proceeds as above (verified: kill and `FLUSHALL` mid-extraction both finished about 91s after the restart, nothing lost).
 
 ## 6. Re-extraction and carry-over
 
@@ -164,7 +168,7 @@ The version-ordering rule lives in this claim, not in Redis, so it holds after a
 
 Anything else goes to pending.
 
-**Value normalization.** Values are stored in canonical form by field type (`expected-fields.json`): money and percent as decimal strings, dates as ISO `yyyy-mm-dd`, numbers as decimals, strings trimmed. If normalization fails, the trimmed string is kept as the value (not a gap). The prompt tells the model to copy each value exactly as written in the document. The raw LLM output stays in `extraction_runs.raw_response`.
+**Value normalization.** Values are stored in canonical form by field type (`expected-fields.json`): money and percent as decimal strings, dates as ISO `yyyy-mm-dd`, numbers as decimals, strings trimmed. If normalization fails, the trimmed string is kept as the value (not a gap). Every expected field gets a row: a field missing from the model's answer is a gap ("the model did not return this field"). The prompt tells the model to copy each value exactly as written in the document. The raw LLM output stays in `extraction_runs.raw_response`.
 
 **What carries.** Only reviews on non-gap values that pass the unchanged test.
 - Gap in either version: pending. `changed = false` only if both are gaps. A reviewed gap that is still a gap in the next version is pending too, with the previous review shown beside it.
@@ -174,6 +178,7 @@ Anything else goes to pending.
 ## 7. Reviews
 
 - Gaps can be approved (confirming the field is absent) or corrected (supplying a value).
+- A corrected value is normalized per field type like an extracted one (e.g. `$5,300.00` is stored as `5300.00`), so it compares the same way.
 - Reviews are accepted only on values of the document's newest `extracted` version; any other value gets 409. A newer version that is still `queued` or `extracting` does not block reviews on the newest extracted one.
 - `POST /values/:id/review` and the carry-over transaction both take `SELECT ... FOR UPDATE` on the `documents` row. A review submitted while carry-over runs either lands before it (and is carried) or after it (and is rejected because a newer version is now the newest extracted). No review is lost between versions.
 
@@ -194,6 +199,10 @@ Anything else goes to pending.
 ## 10. Reading a document
 
 `GET /documents/:id` returns every version's number, status and `last_error`, plus the values of the newest `extracted` version, and names the version those values are from. While a newer version is `queued`, `extracting` or `failed`, the values returned are still the previous extracted version's, so the reviewer keeps working. `?version=N` returns another version's values, which is how older versions and their reviews stay queryable.
+
+Each value also carries its current `review` (null means pending), `changed`, and `previous`: the same field in the carry-over source version, with its value, quote, gap reason and current review. That is what the UI shows beside a changed value or a reviewed gap.
+
+Beyond the brief's endpoints: `GET /documents` lists each document with its newest version and its progress (for the UI list), and `GET /documents/:id/progress` returns the counts for the newest extracted version.
 
 ## 11. Tests
 
