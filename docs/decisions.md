@@ -1,0 +1,185 @@
+# Decisions
+
+Running log of design decisions. "Open" items are not decided yet.
+
+## 1. Stack
+
+| Concern    | Choice                                                    |
+| ---------- | --------------------------------------------------------- |
+| Monorepo   | pnpm workspaces + Turborepo                               |
+| Language   | TypeScript everywhere                                     |
+| API        | Fastify                                                   |
+| Job queue  | BullMQ (Redis)                                            |
+| Database   | Postgres via Drizzle; schema/migrations in Drizzle, queries as raw SQL (`sql` template) |
+| UI         | React + Vite                                              |
+| Tests      | Vitest                                                    |
+| LLM        | Anthropic Claude Haiku 5.5 (`claude-haiku-5-5`) via `@anthropic-ai/sdk`, structured output through a tool schema built from `expected-fields.json` |
+| PDF parser | unpdf                                                     |
+
+## 2. Monorepo layout
+
+Starting point, expected to change.
+
+```
+apps/
+  api/        Fastify HTTP API. Writes to Postgres, enqueues BullMQ jobs. Never calls the LLM.
+  worker/     BullMQ worker. PDF parse, LLM call, evidence validation, carry-over. Separate container.
+  web/        React + Vite review UI.
+packages/
+  db/         Drizzle schema, migrations, seed (fixtures v1), raw SQL query functions.
+  core/       Pure logic: field definitions per doc type, text normalization, evidence validation,
+              per-type value normalization, carry-over comparison.
+              No I/O, so it is the cheapest place to test what is most likely to break.
+```
+
+Turbo tasks: `build`, `test`, `lint`, `typecheck`, with `dependsOn: ["^build"]` so apps build after `db`/`core`.
+
+API and worker are separate apps so killing the worker mid-extraction (the restart test) does not take the API down, and so the API dependency graph has no LLM SDK in it.
+
+## 3. Schema
+
+Postgres is the system of record. Redis only holds BullMQ coordination state and can be flushed at any time.
+
+All primary keys are `bigserial` except `documents.id`. Sequential ids make `(created_at, id)` a real order; `now()` is identical for every row in a transaction, so `created_at` alone ties.
+
+### documents
+
+| Column | Notes |
+| ------ | ----- |
+| id     | text PK (fixture ids are strings like `doc-invoice-001`) |
+| type   | `invoice` / `lease` / `market_report` |
+| title  | |
+
+Current version = highest `version_number` in `document_versions`. Not stored on `documents`.
+
+The document row is also the lock that serializes carry-over and reviews (section 7).
+
+### document_versions
+
+| Column           | Notes |
+| ---------------- | ----- |
+| id               | PK, referenced as `version_id` elsewhere |
+| document_id      | FK `documents.id` |
+| version_number   | |
+| pdf_bytes        | bytea. One system of record; object storage (S3/MinIO + key column) at 10k documents |
+| parsed_text      | Stored so evidence validation and the review UI for version N always use N's text, even after N+1 exists |
+| status           | `queued` / `extracting` / `extracted` / `failed` |
+| attempts         | Incremented on every claim. Reset to 0 by a manual retry |
+| last_error       | User-visible failure reason |
+| lease_expires_at | Set on claim, extended by heartbeat; an expired lease on an `extracting` row means the worker died |
+| claim_token      | Random token set on claim. Every write the worker makes for this claim is fenced on it (section 5) |
+
+`UNIQUE (document_id, version_number)`: old versions stay queryable, so versions are rows, never overwritten.
+
+Status lives here, not in Redis, so it survives `FLUSHALL`.
+
+### extraction_runs (append-only)
+
+| Column       | Notes |
+| ------------ | ----- |
+| id           | PK |
+| version_id   | FK `document_versions.id` |
+| attempt      | |
+| prompt       | |
+| raw_response | |
+| error        | |
+| created_at   | |
+
+Debugging record of every LLM call, including runs whose result was discarded because their claim was stale. Never updated or deleted.
+
+### extracted_values
+
+| Column            | Notes |
+| ----------------- | ----- |
+| id                | PK, referenced as `value_id` |
+| version_id        | FK `document_versions.id` |
+| field_key         | e.g. `total_amount` |
+| value             | Canonical form per field type (section 6); null when the field is a gap |
+| evidence_quote    | Must appear in the version's `parsed_text` (whitespace-normalized), else stored as a gap |
+| gap_reason        | Set when `value` is null (not found, or evidence failed validation) |
+| previous_value_id | FK `extracted_values.id`: same field in the carry-over source version (section 6). Null when no earlier extracted version exists |
+| changed           | false only when the field passes the "unchanged" test (section 6) or both versions are gaps |
+
+`UNIQUE (version_id, field_key)`: extracting the same version twice cannot duplicate values, however the second run happens.
+
+### reviews (append-only)
+
+| Column           | Notes |
+| ---------------- | ----- |
+| id               | PK |
+| value_id         | FK `extracted_values.id` |
+| action           | `approve` / `correct` |
+| corrected_value  | Set when `action = correct` |
+| note             | Optional |
+| origin           | `reviewer` / `carried_over` |
+| source_review_id | FK `reviews.id`; for carried-over rows, the review it was copied from directly (a v3 carry-over points at the v2 carried-over row, not the original human review) |
+| created_at       | |
+
+Current review for a value = latest row for that `value_id` by `created_at`, `id` as tiebreaker.
+
+Carry-over writes a new `reviews` row with `origin = carried_over` on the new version's value, pointing at the old review via `source_review_id`. The old version's reviews are untouched.
+
+### Progress counts (derived, not stored)
+
+Per current version: `pending` = no review, `approved` / `corrected` by latest review action with `origin = reviewer`, `carried over` = latest review has `origin = carried_over`. Gaps count like any other value.
+
+## 4. Corrections live beside the extracted value
+
+A correction is a `reviews` row with `corrected_value`; it never replaces `extracted_values.value`. The extracted value and its evidence quote are the provenance (what the LLM produced from which passage) and must not be mutated. API and UI show both: "extracted X, corrected to Y".
+
+## 5. Extraction coordination
+
+**Claim (Postgres decides who works on what).** A worker claims a version in one `UPDATE ... RETURNING`: status `queued`, or `extracting` with an expired lease, **and no earlier version of the same document is `queued` or `extracting`**. On success it sets `status = extracting`, increments `attempts`, sets a new `claim_token` and `lease_expires_at = now() + 60s`. Zero rows returned means someone else owns it, it already finished, or an earlier version blocks it: the job completes as a no-op.
+
+The version-ordering rule lives in this claim, not in Redis, so it holds after a flush or a duplicate job.
+
+**Heartbeat.** While working, the worker extends `lease_expires_at` every 20s, fenced on `claim_token`. If the fenced update hits zero rows, the claim was lost and the worker stops.
+
+**LLM timeout.** Each LLM request has a timeout (SDK `timeout` option), so a hung call cannot keep the heartbeat alive forever. Timeout is an LLM error: the version goes to `failed`. Value: proposed 60s per request; SDK built-in retries apply on top.
+
+**Final write, success.** One transaction: lock the document row (section 7), `UPDATE document_versions SET status = 'extracted' ... WHERE id = $1 AND claim_token = $token`; if zero rows, roll back and record the run as stale in `extraction_runs`. Otherwise insert the values and the carried-over reviews in the same transaction.
+
+**Final write, failure.** Setting `status = failed` and `last_error` is fenced on `claim_token` the same way, so a stale worker cannot mark a version failed after another worker has taken it over.
+
+**BullMQ job ids.** `jobId = "version-" + version_id`. The BullMQ docs reject digit-only custom ids ("Custom job ids must not be strings that consist only of digits", https://docs.bullmq.io/guide/jobs/job-ids) and forbid `:` in ids.
+
+**Finished jobs are removed.** A job still in Redis blocks a new add with the same id ("if you add a job with an existing id then that job will just be ignored"; removed jobs "will not be considered as duplicates", same page). Jobs use `removeOnComplete: true` and `removeOnFail: true`, so a retry or sweeper re-enqueue is never silently dropped. Not count/age limits: those clean up lazily (https://docs.bullmq.io/guide/queues/auto-removal-of-jobs), so a finished job could keep blocking its id.
+
+**Sweeper.** Runs on worker boot and every ~30s. Re-enqueues every version that is `queued`, or `extracting` with an expired lease. Versions blocked by an earlier version are enqueued too; their claim no-ops and the next sweep picks them up once the earlier version settles. A version that reaches 3 attempts without finishing goes to `failed` ("worker crashed 3 times").
+
+## 6. Re-extraction and carry-over
+
+**New version while the previous one is still extracting: queue.** The upload is accepted (201). The new version stays `queued` until every earlier version of the document is `extracted` or `failed` (enforced by the claim, section 5).
+
+**Carry-over source.** The most recent earlier version with status `extracted`. None means everything is pending and `previous_value_id` is null.
+
+**"Unchanged".** A field is unchanged when both hold:
+1. The source version's evidence quote still appears in the new version's `parsed_text`. Compared after whitespace normalization only, no case folding. This is the same function as evidence validation. The old quote is checked against the new text, not compared to the new quote, because the LLM can pick a different span for the same field.
+2. The canonical values are equal.
+
+Anything else goes to pending.
+
+**Value normalization.** Values are stored in canonical form by field type (`expected-fields.json`): money and percent as decimal strings, dates as ISO `yyyy-mm-dd`, numbers as decimals, strings trimmed. If normalization fails, the trimmed string is kept as the value (not a gap). The raw LLM output stays in `extraction_runs.raw_response`.
+
+**What carries.** Only reviews on non-gap values that pass the unchanged test.
+- Gap in either version: pending. `changed = false` only if both are gaps.
+- Unchanged but never reviewed: pending, `changed = false`.
+- Changed: pending, `changed = true`; UI shows the source version's value and review beside it.
+
+## 7. Reviews
+
+- Gaps can be approved (confirming the field is absent) or corrected (supplying a value).
+- Reviews are accepted only on values of the document's newest `extracted` version; any other value gets 409. A newer version that is still `queued` or `extracting` does not block reviews on the newest extracted one.
+- `POST /values/:id/review` and the carry-over transaction both take `SELECT ... FOR UPDATE` on the `documents` row. A review submitted while carry-over runs either lands before it (and is carried) or after it (and is rejected because a newer version is now the newest extracted). No review is lost between versions.
+
+## 8. Failures and retry
+
+- No automatic retries in the worker. An LLM or parsing error sets `failed` with `last_error`. The SDK's built-in retries handle transient errors.
+- Missing API key: `failed`, `last_error` = clear reason (e.g. "ANTHROPIC_API_KEY is not set").
+- PDF with no extractable text (empty after whitespace normalization): `failed`, `last_error` = clear reason (e.g. "PDF contains no extractable text").
+- `POST /versions/:id/retry`: only on a `failed` version that is the newest version of its document (any status for the newer one). Otherwise 409. Resets `attempts` to 0, sets `queued`, enqueues.
+- Crashes are separate from errors: the sweeper recovers them, and after 3 attempts the version becomes `failed`.
+
+## 9. UI refresh
+
+Poll every ~2s while any document is `queued` or `extracting`; stop when all settle. Extraction takes seconds and there is one reviewer, so push (SSE) buys little.
