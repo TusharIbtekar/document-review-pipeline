@@ -7,7 +7,7 @@ import {
   recordRun,
   sweepStranded,
 } from "@drp/db";
-import type { Extraction, Extractor } from "./extract.js";
+import { type Extraction, ExtractionError, type Extractor } from "./extract.js";
 
 export type Outcome = "skipped" | "extracted" | "failed" | "stale";
 
@@ -45,12 +45,13 @@ export async function processVersion(deps: ProcessDeps, versionId: number): Prom
     try {
       result = await extract(claim, lost.signal);
     } catch (err) {
+      const run = err instanceof ExtractionError ? err : {};
       if (lost.signal.aborted) {
-        await log({}, STALE_RUN);
+        await log(run, STALE_RUN);
         return "stale";
       }
       const message = err instanceof Error ? err.message : String(err);
-      await log({}, message);
+      await log(run, message);
       return (await failVersion(db, claim, message)) ? "failed" : "stale";
     }
     const completed = await completeVersion(db, claim, result);

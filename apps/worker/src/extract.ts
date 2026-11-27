@@ -1,6 +1,9 @@
-import { type DocumentType, FIELDS } from "@drp/core";
+import { type DocumentType, FIELDS, normalizeWhitespace } from "@drp/core";
 import type { Claim, ValueInput } from "@drp/db";
 import { setTimeout as sleep } from "node:timers/promises";
+import { anthropicCaller, buildRequest, type CallModel, readAnswer } from "./llm.js";
+import { parsePdf } from "./pdf.js";
+import { buildValues } from "./values.js";
 
 export interface Extraction {
   parsedText: string | null;
@@ -10,6 +13,39 @@ export interface Extraction {
 }
 
 export type Extractor = (claim: Claim, signal: AbortSignal) => Promise<Extraction>;
+
+export class ExtractionError extends Error {
+  constructor(
+    message: string,
+    readonly prompt: string | null = null,
+    readonly rawResponse: string | null = null,
+  ) {
+    super(message);
+  }
+}
+
+const errorText = (err: unknown) => (err instanceof Error ? err.message : String(err));
+
+export function realExtractor(callModel: CallModel): Extractor {
+  return async (claim, signal) => {
+    const text = await parsePdf(claim.pdf).catch((err: unknown) => {
+      throw new ExtractionError(`could not parse the PDF: ${errorText(err)}`);
+    });
+    if (normalizeWhitespace(text) === "") throw new ExtractionError("PDF contains no extractable text");
+
+    const fields = FIELDS[claim.documentType as DocumentType];
+    const request = buildRequest(claim.documentType, fields, text);
+    const prompt = JSON.stringify(request);
+    let rawResponse: string | null = null;
+    try {
+      const response = await callModel(request, signal);
+      rawResponse = JSON.stringify(response);
+      return { parsedText: text, values: buildValues(fields, readAnswer(response), text), prompt, rawResponse };
+    } catch (err) {
+      throw new ExtractionError(`LLM extraction failed: ${errorText(err)}`, prompt, rawResponse);
+    }
+  };
+}
 
 export function fakeExtractor(delayMs: number, opts: { fail?: boolean } = {}): Extractor {
   return async (claim, signal) => {
@@ -29,5 +65,11 @@ export function fakeExtractor(delayMs: number, opts: { fail?: boolean } = {}): E
   };
 }
 
-export const notImplementedExtractor: Extractor = () =>
-  Promise.reject(new Error("real extractor not implemented yet; set FAKE_LLM=1"));
+export function chooseExtractor(env: NodeJS.ProcessEnv): Extractor {
+  if (env.FAKE_LLM === "1") {
+    return fakeExtractor(Number(env.FAKE_LLM_DELAY_MS ?? 1000), { fail: env.FAKE_LLM_FAIL === "1" });
+  }
+  const apiKey = env.ANTHROPIC_API_KEY;
+  if (!apiKey) return () => Promise.reject(new ExtractionError("ANTHROPIC_API_KEY is not set"));
+  return realExtractor(anthropicCaller(apiKey));
+}

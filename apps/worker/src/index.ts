@@ -2,18 +2,13 @@ import { type ExtractJob, jobOptions, QUEUE_NAME } from "@drp/core";
 import { connect } from "@drp/db";
 import { Queue, Worker } from "bullmq";
 import { Redis } from "ioredis";
-import { fakeExtractor, notImplementedExtractor } from "./extract.js";
+import { chooseExtractor } from "./extract.js";
 import { processVersion, sweep } from "./process.js";
 
 const SWEEP_MS = 30_000;
 const redisUrl = process.env.REDIS_URL ?? "redis://localhost:6379";
 const db = connect(process.env.DATABASE_URL ?? "postgres://drp@localhost:5432/drp");
-const extract =
-  process.env.FAKE_LLM === "1"
-    ? fakeExtractor(Number(process.env.FAKE_LLM_DELAY_MS ?? 1000), {
-        fail: process.env.FAKE_LLM_FAIL === "1",
-      })
-    : notImplementedExtractor;
+const extract = chooseExtractor(process.env);
 
 const worker = new Worker<ExtractJob>(
   QUEUE_NAME,
