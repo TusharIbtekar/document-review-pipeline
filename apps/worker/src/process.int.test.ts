@@ -22,7 +22,7 @@ const view = async (documentId: string) => (await getDocument(db, documentId))!;
 
 test("a queued version is extracting during extraction and extracted after, one value per field", async () => {
   const { documentId, versionId } = await createDocument(db, { type: "invoice", title: "t", pdf });
-  const run = processVersion(db, fakeExtractor(300), versionId);
+  const run = processVersion({ db, extract: fakeExtractor(300) }, versionId);
 
   await vi.waitFor(async () => expect((await view(documentId)).currentVersion.status).toBe("extracting"));
   expect(await run).toBe("extracted");
@@ -35,11 +35,11 @@ test("a queued version is extracting during extraction and extracted after, one 
 test("running the same job twice, in sequence or at once, writes the values once", async () => {
   const { documentId, versionId } = await createDocument(db, { type: "lease", title: "t", pdf });
   const outcomes = await Promise.all([
-    processVersion(db, fakeExtractor(50), versionId),
-    processVersion(db, fakeExtractor(50), versionId),
+    processVersion({ db, extract: fakeExtractor(50) }, versionId),
+    processVersion({ db, extract: fakeExtractor(50) }, versionId),
   ]);
   expect(outcomes.sort()).toEqual(["extracted", "skipped"]);
-  expect(await processVersion(db, fakeExtractor(0), versionId)).toBe("skipped");
+  expect(await processVersion({ db, extract: fakeExtractor(0) }, versionId)).toBe("skipped");
   expect((await view(documentId)).values!.items).toHaveLength(FIELDS.lease.length);
 });
 
@@ -52,7 +52,7 @@ test("through BullMQ: a duplicate enqueue is processed once and the version ends
   const worker = new Worker<ExtractJob>(
     name,
     async (job) => {
-      outcomes.push(await processVersion(db, fakeExtractor(50), job.data.versionId));
+      outcomes.push(await processVersion({ db, extract: fakeExtractor(50) }, job.data.versionId));
     },
     { connection: consumer },
   );
