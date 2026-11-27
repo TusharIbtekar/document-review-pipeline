@@ -17,6 +17,14 @@ export interface ValueView {
   evidenceQuote: string | null;
   gapReason: string | null;
   review: ReviewView | null;
+  changed: boolean;
+  previous: {
+    versionNumber: number;
+    value: string | null;
+    evidenceQuote: string | null;
+    gapReason: string | null;
+    review: ReviewView | null;
+  } | null;
 }
 
 export interface DocumentView {
@@ -26,6 +34,25 @@ export interface DocumentView {
   currentVersion: VersionSummary;
   versions: VersionSummary[];
   values: { versionNumber: number; items: ValueView[] } | null;
+}
+
+function toReview(
+  id: number | null,
+  action: ReviewView["action"] | null,
+  correctedValue: string | null,
+  note: string | null,
+  origin: ReviewView["origin"] | null,
+  createdAt: string | null,
+): ReviewView | null {
+  if (id === null) return null;
+  return {
+    id: Number(id),
+    action: action!,
+    correctedValue,
+    note,
+    origin: origin!,
+    createdAt: new Date(createdAt!).toISOString(),
+  };
 }
 
 export async function createDocument(
@@ -120,12 +147,35 @@ export async function getDocument(
       note: string | null;
       origin: ReviewView["origin"] | null;
       review_created_at: string | null;
+      changed: boolean;
+      prev_version_number: number | null;
+      prev_value: string | null;
+      prev_evidence_quote: string | null;
+      prev_gap_reason: string | null;
+      prev_review_id: number | null;
+      prev_action: ReviewView["action"] | null;
+      prev_corrected_value: string | null;
+      prev_note: string | null;
+      prev_origin: ReviewView["origin"] | null;
+      prev_review_created_at: string | null;
     }>(sql`
-      select ev.id, ev.field_key, ev.value, ev.evidence_quote, ev.gap_reason,
+      select ev.id, ev.field_key, ev.value, ev.evidence_quote, ev.gap_reason, ev.changed,
              r.id as review_id, r.action, r.corrected_value, r.note, r.origin,
-             r.created_at as review_created_at
+             r.created_at as review_created_at,
+             pv_version.version_number as prev_version_number,
+             pv.value as prev_value, pv.evidence_quote as prev_evidence_quote, pv.gap_reason as prev_gap_reason,
+             pr.id as prev_review_id, pr.action as prev_action, pr.corrected_value as prev_corrected_value,
+             pr.note as prev_note, pr.origin as prev_origin, pr.created_at as prev_review_created_at
       from extracted_values ev
       ${currentReviewJoin}
+      left join extracted_values pv on pv.id = ev.previous_value_id
+      left join document_versions pv_version on pv_version.id = pv.version_id
+      left join lateral (
+        select id, action, corrected_value, note, origin, created_at from reviews
+        where value_id = pv.id
+        order by created_at desc, id desc
+        limit 1
+      ) pr on true
       where ev.version_id = ${source.id} order by ev.id`);
     values = {
       versionNumber: source.number,
@@ -135,16 +185,24 @@ export async function getDocument(
         value: r.value,
         evidenceQuote: r.evidence_quote,
         gapReason: r.gap_reason,
-        review:
-          r.review_id === null
+        review: toReview(r.review_id, r.action, r.corrected_value, r.note, r.origin, r.review_created_at),
+        changed: r.changed,
+        previous:
+          r.prev_version_number === null
             ? null
             : {
-                id: Number(r.review_id),
-                action: r.action!,
-                correctedValue: r.corrected_value,
-                note: r.note,
-                origin: r.origin!,
-                createdAt: new Date(r.review_created_at!).toISOString(),
+                versionNumber: r.prev_version_number,
+                value: r.prev_value,
+                evidenceQuote: r.prev_evidence_quote,
+                gapReason: r.prev_gap_reason,
+                review: toReview(
+                  r.prev_review_id,
+                  r.prev_action,
+                  r.prev_corrected_value,
+                  r.prev_note,
+                  r.prev_origin,
+                  r.prev_review_created_at,
+                ),
               },
       })),
     };
