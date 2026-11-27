@@ -16,12 +16,39 @@ export interface DocumentSummary {
   currentVersion: Version;
 }
 
+export interface Progress {
+  versionNumber: number | null;
+  total: number;
+  pending: number;
+  approved: number;
+  corrected: number;
+  carriedOver: number;
+}
+
+export interface Review {
+  id: number;
+  action: "approve" | "correct";
+  correctedValue: string | null;
+  note: string | null;
+  origin: "reviewer" | "carried_over";
+  createdAt: string;
+}
+
 export interface ValueItem {
   id: number;
   fieldKey: string;
   value: string | null;
   evidenceQuote: string | null;
   gapReason: string | null;
+  review: Review | null;
+  changed: boolean;
+  previous: {
+    versionNumber: number;
+    value: string | null;
+    evidenceQuote: string | null;
+    gapReason: string | null;
+    review: Review | null;
+  } | null;
 }
 
 export interface DocumentDetail extends DocumentSummary {
@@ -49,6 +76,18 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
 
 export const uploadDocument = (form: FormData) =>
   request<{ documentId: string }>("/documents", { method: "POST", body: form });
+
+export const uploadVersion = (documentId: string, form: FormData) =>
+  request<{ versionNumber: number }>(`/documents/${documentId}/versions`, { method: "POST", body: form });
+
+export type ReviewInput = { action: "approve" } | { action: "correct"; correctedValue: string; note?: string };
+
+export const reviewValue = (valueId: number, review: ReviewInput) =>
+  request<Review>(`/values/${valueId}/review`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(review),
+  });
 
 export const retryVersion = (versionId: number) =>
   request<unknown>(`/versions/${versionId}/retry`, { method: "POST" });

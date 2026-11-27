@@ -12,7 +12,11 @@ function subscribe(onChange: () => void) {
 
 function App() {
   const route = parseRoute(useSyncExternalStore(subscribe, () => location.hash));
-  return route.name === "document" ? <DocumentPage key={route.id} id={route.id} /> : <DocumentList />;
+  return route.name === "document" ? (
+    <DocumentPage key={`${route.id}:${route.version ?? ""}`} id={route.id} version={route.version} />
+  ) : (
+    <DocumentList />
+  );
 }
 
 createRoot(document.getElementById("root")!).render(

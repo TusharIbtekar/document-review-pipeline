@@ -1,11 +1,14 @@
 import { FIELDS, isDocumentType } from "@drp/core";
-import type { Status, ValueItem } from "./api";
+import type { Progress, Review, Status, ValueItem } from "./api";
 
-export type Route = { name: "list" } | { name: "document"; id: string };
+export type Route = { name: "list" } | { name: "document"; id: string; version: number | undefined };
 
 export function parseRoute(hash: string): Route {
-  const id = /^#\/documents\/([^/?]+)/.exec(hash)?.[1];
-  return id ? { name: "document", id } : { name: "list" };
+  const match = /^#\/documents\/([^/?]+)(?:\?(.*))?/.exec(hash);
+  if (!match?.[1]) return { name: "list" };
+  const version = new URLSearchParams(match[2]).get("version");
+  const valid = version !== null && /^[1-9]\d*$/.test(version);
+  return { name: "document", id: match[1], version: valid ? Number(version) : undefined };
 }
 
 export const humanize = (key: string) => {
@@ -21,8 +24,57 @@ export const shouldPoll = (versions: { status: Status }[]) => versions.some((v) 
 export function valueRows(type: string, items: ValueItem[]) {
   const expected = isDocumentType(type) ? FIELDS[type].map((f) => f.field) : [];
   const unexpected = items.map((i) => i.fieldKey).filter((k) => !expected.includes(k));
-  return [...expected, ...unexpected].map((fieldKey) => ({
+  const rows = [...expected, ...unexpected].map((fieldKey) => ({
     fieldKey,
     item: items.find((i) => i.fieldKey === fieldKey),
   }));
+  return [...rows.filter((r) => !r.item?.review), ...rows.filter((r) => r.item?.review)];
+}
+
+export type DisplayState = "pending" | "changed" | "approved" | "corrected" | "carried_over";
+
+export function displayState(item: ValueItem): { state: DisplayState; gap: boolean } {
+  const gap = item.value === null;
+  const { review } = item;
+  if (!review) return { state: item.changed ? "changed" : "pending", gap };
+  if (review.origin === "carried_over") return { state: "carried_over", gap };
+  return { state: review.action === "approve" ? "approved" : "corrected", gap };
+}
+
+export function stateLabel(item: ValueItem, readOnly: boolean) {
+  const { state, gap } = displayState(item);
+  const v = item.previous ? `v${item.previous.versionNumber}` : "the previous version";
+  const todo = readOnly ? "not reviewed" : "needs review";
+  if (state === "pending") return readOnly ? "Not reviewed" : "Needs review";
+  if (state === "changed") return `Changed since ${v}, ${todo}`;
+  if (state === "approved") return gap ? "Confirmed absent" : "Approved";
+  if (state === "corrected") return "Corrected";
+  return `Carried over from ${v}, ${item.review?.action === "correct" ? "corrected" : "approved"}`;
+}
+
+export function describeReview(value: string | null, review: Review | null) {
+  if (!review) return `${value ?? "no value"}, not reviewed`;
+  if (review.action === "approve") return value === null ? "no value, confirmed absent" : `${value}, approved`;
+  return `${value === null ? "no value extracted" : `extracted ${value}`}, corrected to ${review.correctedValue ?? ""}`;
+}
+
+// decisions.md section 6: changed values, and reviewed gaps that are still gaps, show the previous version.
+export const previousShown = (item: ValueItem) =>
+  item.review === null && (item.changed || item.previous?.review) ? item.previous : null;
+
+export function countProgress(items: ValueItem[]) {
+  const count = (...states: DisplayState[]) => items.filter((i) => states.includes(displayState(i).state)).length;
+  return {
+    total: items.length,
+    pending: count("pending", "changed"),
+    approved: count("approved"),
+    corrected: count("corrected"),
+    carriedOver: count("carried_over"),
+  };
+}
+
+export function progressText(p: Pick<Progress, "total" | "pending" | "carriedOver">) {
+  if (p.total === 0) return "No values yet";
+  const text = p.pending === 0 ? `All ${p.total} reviewed` : `${p.pending} of ${p.total} pending`;
+  return p.carriedOver > 0 ? `${text}, ${p.carriedOver} carried over` : text;
 }
