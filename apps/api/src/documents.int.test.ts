@@ -96,6 +96,7 @@ test("POST /versions/:id/retry re-queues a failed version once, and refuses anyt
   expect(again.statusCode).toBe(409);
   expect(again.json<{ error: string }>().error).toMatch(/only a failed version/);
   expect((await app.inject({ method: "POST", url: "/versions/999999/retry" })).statusCode).toBe(404);
+  expect((await app.inject({ method: "POST", url: "/versions/99999999999999999999/retry" })).statusCode).toBe(404);
 });
 
 test("POST /documents/:id/versions adds version 2 as queued; it waits while version 1 is extracting", async () => {

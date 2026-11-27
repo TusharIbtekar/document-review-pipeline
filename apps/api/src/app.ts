@@ -67,7 +67,9 @@ export function buildApp(deps: Deps) {
   app.get("/documents", () => listDocuments(deps.db));
 
   app.post<{ Params: { id: string } }>("/versions/:id/retry", async (req, reply) => {
-    if (!/^[1-9]\d*$/.test(req.params.id)) return reply.code(404).send({ error: "version not found" });
+    if (!/^[1-9]\d*$/.test(req.params.id) || !Number.isSafeInteger(Number(req.params.id))) {
+      return reply.code(404).send({ error: "version not found" });
+    }
     const versionId = Number(req.params.id);
     const result = await retryVersion(deps.db, versionId);
     if (result === "not_found") return reply.code(404).send({ error: "version not found" });
