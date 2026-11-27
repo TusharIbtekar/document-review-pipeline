@@ -7,10 +7,13 @@
     "typecheck": "tsc --noEmit",
     "lint": "eslint .",
     "test": "vitest run --dir src --exclude '**/*.int.test.ts' --passWithNoTests",
+    "test:integration": "vitest run --dir src --no-file-parallelism int.test",
     "dev": "tsx watch src/index.ts",
     "start": "node dist/index.js"
   },
   "dependencies": {
+    "@drp/core": "workspace:^",
+    "@drp/db": "workspace:^",
     "bullmq": "^6.7.10",
     "ioredis": "^6.1.0"
   }

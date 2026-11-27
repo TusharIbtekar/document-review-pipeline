@@ -56,6 +56,8 @@ services:
     environment:
       DATABASE_URL: postgres://drp@postgres:5432/drp
       REDIS_URL: redis://redis:6379
+      FAKE_LLM: ${FAKE_LLM:-}
+      FAKE_LLM_DELAY_MS: ${FAKE_LLM_DELAY_MS:-1000}
     depends_on:
       migrate: { condition: service_completed_successfully }
       redis: { condition: service_healthy }
