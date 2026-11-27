@@ -18,8 +18,6 @@ Revised versions are re-extracted, and reviews whose evidence is unchanged carry
 
 ## Commands
 
-Not set up yet. Placeholders until `package.json` and `turbo.json` exist:
-
 ```sh
 pnpm install
 pnpm turbo run build
