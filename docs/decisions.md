@@ -15,6 +15,7 @@ Running log of design decisions. "Open" items are not decided yet.
 | Tests      | Vitest                                                    |
 | LLM        | Anthropic Claude Haiku 5.5 (`claude-haiku-5-5`) via `@anthropic-ai/sdk`, structured output through a tool schema built from `expected-fields.json` |
 | PDF parser | unpdf                                                     |
+| Upload     | `@fastify/multipart` for the PDF upload routes            |
 
 ## 2. Monorepo layout
 
@@ -32,7 +33,7 @@ packages/
               No I/O, so it is the cheapest place to test what is most likely to break.
 ```
 
-Turbo tasks: `build`, `test`, `lint`, `typecheck`, with `dependsOn: ["^build"]` so apps build after `db`/`core`.
+Turbo tasks: `build`, `test`, `lint`, `typecheck`, with `dependsOn: ["^build"]` so apps build after `db`/`core`. `test:integration` is a separate task (section 11).
 
 API and worker are separate apps so killing the worker mid-extraction (the restart test) does not take the API down, and so the API dependency graph has no LLM SDK in it.
 
@@ -129,6 +130,8 @@ A correction is a `reviews` row with `corrected_value`; it never replaces `extra
 
 ## 5. Extraction coordination
 
+**Enqueue.** The API commits the version as `queued` in Postgres first, then enqueues. If the enqueue fails (Redis down), the upload still returns 201 and the sweeper enqueues the version later. The enqueue must not be able to hold the response.
+
 **Claim (Postgres decides who works on what).** A worker claims a version in one `UPDATE ... RETURNING`: status `queued`, or `extracting` with an expired lease, **and no earlier version of the same document is `queued` or `extracting`**. On success it sets `status = extracting`, increments `attempts`, sets a new `claim_token` and `lease_expires_at = now() + 60s`. Zero rows returned means someone else owns it, it already finished, or an earlier version blocks it: the job completes as a no-op.
 
 The version-ordering rule lives in this claim, not in Redis, so it holds after a flush or a duplicate job.
@@ -136,6 +139,8 @@ The version-ordering rule lives in this claim, not in Redis, so it holds after a
 **Heartbeat.** While working, the worker extends `lease_expires_at` every 20s, fenced on `claim_token`. If the fenced update hits zero rows, the claim was lost and the worker stops.
 
 **LLM timeout.** Each LLM request has a timeout (SDK `timeout` option), so a hung call cannot keep the heartbeat alive forever. Timeout is an LLM error: the version goes to `failed`. Value: proposed 60s per request; SDK built-in retries apply on top.
+
+**Fake extractor.** Off by default. Turned on only by `FAKE_LLM=1` (with `FAKE_LLM_DELAY_MS` and `FAKE_LLM_FAIL=1`), for tests and for exercising kill and flush without a key. A missing API key never falls back to it: that case is `failed` (section 8).
 
 **Final write, success.** One transaction: lock the document row (section 7), `UPDATE document_versions SET status = 'extracted' ... WHERE id = $1 AND claim_token = $token`; if zero rows, roll back and record the run as stale in `extraction_runs`. Otherwise insert the values and the carried-over reviews in the same transaction.
 
@@ -155,14 +160,14 @@ The version-ordering rule lives in this claim, not in Redis, so it holds after a
 
 **"Unchanged".** A field is unchanged when both hold:
 1. The source version's evidence quote still appears in the new version's `parsed_text`. Compared after whitespace normalization only, no case folding. This is the same function as evidence validation. The old quote is checked against the new text, not compared to the new quote, because the LLM can pick a different span for the same field.
-2. The canonical values are equal.
+2. The canonical values are equal. `string` fields are compared case-insensitively, because the model may return `MERIDIAN OFFICE SUPPLIES LLC` for one version and `Meridian Office Supplies LLC` for the next. The stored value keeps its case, and the evidence check in point 1 stays case-sensitive.
 
 Anything else goes to pending.
 
-**Value normalization.** Values are stored in canonical form by field type (`expected-fields.json`): money and percent as decimal strings, dates as ISO `yyyy-mm-dd`, numbers as decimals, strings trimmed. If normalization fails, the trimmed string is kept as the value (not a gap). The raw LLM output stays in `extraction_runs.raw_response`.
+**Value normalization.** Values are stored in canonical form by field type (`expected-fields.json`): money and percent as decimal strings, dates as ISO `yyyy-mm-dd`, numbers as decimals, strings trimmed. If normalization fails, the trimmed string is kept as the value (not a gap). The prompt tells the model to copy each value exactly as written in the document. The raw LLM output stays in `extraction_runs.raw_response`.
 
 **What carries.** Only reviews on non-gap values that pass the unchanged test.
-- Gap in either version: pending. `changed = false` only if both are gaps.
+- Gap in either version: pending. `changed = false` only if both are gaps. A reviewed gap that is still a gap in the next version is pending too, with the previous review shown beside it.
 - Unchanged but never reviewed: pending, `changed = false`.
 - Changed: pending, `changed = true`; UI shows the source version's value and review beside it.
 
@@ -180,6 +185,18 @@ Anything else goes to pending.
 - `POST /versions/:id/retry`: only on a `failed` version that is the newest version of its document (any status for the newer one). Otherwise 409. Resets `attempts` to 0, sets `queued`, enqueues.
 - Crashes are separate from errors: the sweeper recovers them, and after 3 attempts the version becomes `failed`.
 
-## 9. UI refresh
+## 9. UI
 
-Poll every ~2s while any document is `queued` or `extracting`; stop when all settle. Extraction takes seconds and there is one reviewer, so push (SSE) buys little.
+**Refresh.** Poll every ~2s while any document is `queued` or `extracting`; stop when all settle. Extraction takes seconds and there is one reviewer, so push (SSE) buys little.
+
+**Scope.** Beyond the brief's list: upload forms for a new document and a new version, a Retry button on a `failed` version, and a read-only link to each older version (its values, quotes and reviews, with no review actions). Cut: highlighting the quote within the full document text.
+
+## 10. Reading a document
+
+`GET /documents/:id` returns every version's number, status and `last_error`, plus the values of the newest `extracted` version, and names the version those values are from. While a newer version is `queued`, `extracting` or `failed`, the values returned are still the previous extracted version's, so the reviewer keeps working. `?version=N` returns another version's values, which is how older versions and their reviews stay queryable.
+
+## 11. Tests
+
+- `test`: unit tests only, with no Postgres, Redis or network. `build`, `test` and `lint` pass on a fresh clone without Docker.
+- `test:integration`: a separate turbo task that needs the compose Postgres and Redis. It runs against a separate `drp_test` database.
+- No automated test calls the real LLM API.
