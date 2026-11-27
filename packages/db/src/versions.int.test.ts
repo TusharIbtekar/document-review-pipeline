@@ -1,7 +1,7 @@
 import { sql } from "drizzle-orm";
 import { afterAll, beforeAll, beforeEach, expect, test } from "vitest";
 import { connect, type Db } from "./client.js";
-import { createDocument, getDocument } from "./documents.js";
+import { createDocument, getDocument, listDocuments } from "./documents.js";
 import { prepareTestDatabase, resetTestDatabase } from "./testing.js";
 import { type Claim, claimVersion, completeVersion, type ValueInput } from "./versions.js";
 
@@ -100,4 +100,16 @@ test("getDocument returns the newest extracted version's values and names that v
   const v2view = (await getDocument(db, documentId, 2))!;
   expect(v2view.values).toEqual({ versionNumber: 2, items: [] });
   expect(await getDocument(db, "missing")).toBeNull();
+});
+
+test("listDocuments shows each document with its newest version", async () => {
+  const a = await createDocument(db, { type: "invoice", title: "a", pdf });
+  const b = await createDocument(db, { type: "lease", title: "b", pdf });
+  await addVersion(a.documentId, 2);
+
+  const list = await listDocuments(db);
+  expect(list.map((d) => [d.id, d.title, d.currentVersion.number, d.currentVersion.status])).toEqual([
+    [a.documentId, "a", 2, "queued"],
+    [b.documentId, "b", 1, "queued"],
+  ]);
 });

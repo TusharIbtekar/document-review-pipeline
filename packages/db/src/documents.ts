@@ -42,6 +42,39 @@ export async function createDocument(
   });
 }
 
+export async function listDocuments(
+  db: Db,
+): Promise<{ id: string; type: string; title: string; currentVersion: VersionSummary }[]> {
+  const rows = await db.execute<{
+    id: string;
+    type: string;
+    title: string;
+    version_id: number;
+    version_number: number;
+    status: VersionSummary["status"];
+    last_error: string | null;
+  }>(sql`
+    select d.id, d.type, d.title,
+           v.id as version_id, v.version_number, v.status, v.last_error
+    from documents d
+    join lateral (
+      select * from document_versions where document_id = d.id
+      order by version_number desc limit 1
+    ) v on true
+    order by d.created_at, d.id`);
+  return rows.map((r) => ({
+    id: r.id,
+    type: r.type,
+    title: r.title,
+    currentVersion: {
+      id: Number(r.version_id),
+      number: r.version_number,
+      status: r.status,
+      lastError: r.last_error,
+    },
+  }));
+}
+
 export async function getDocument(
   db: Db,
   id: string,

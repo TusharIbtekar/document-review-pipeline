@@ -1,6 +1,6 @@
 import multipart from "@fastify/multipart";
 import { DOCUMENT_TYPES, isDocumentType } from "@drp/core";
-import { createDocument, type Db, getDocument } from "@drp/db";
+import { createDocument, type Db, getDocument, listDocuments } from "@drp/db";
 import Fastify from "fastify";
 
 export interface Deps {
@@ -45,6 +45,8 @@ export function buildApp(deps: Deps) {
     });
     return reply.code(201).send({ ...created, status: "queued" });
   });
+
+  app.get("/documents", () => listDocuments(deps.db));
 
   app.get<{ Params: { id: string }; Querystring: { version?: string } }>(
     "/documents/:id",

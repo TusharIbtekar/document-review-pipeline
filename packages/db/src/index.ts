@@ -3,6 +3,7 @@ export {
   createDocument,
   type DocumentView,
   getDocument,
+  listDocuments,
   type ValueView,
   type VersionSummary,
 } from "./documents.js";
