@@ -12,6 +12,12 @@ export {
   type Claim,
   claimVersion,
   completeVersion,
+  extendLease,
+  failVersion,
   LEASE_SECONDS,
+  MAX_ATTEMPTS,
+  recordRun,
+  retryVersion,
+  sweepStranded,
   type ValueInput,
 } from "./versions.js";

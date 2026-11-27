@@ -2,6 +2,7 @@ import { sql } from "drizzle-orm";
 import type { Db } from "./client.js";
 
 export const LEASE_SECONDS = 60;
+export const MAX_ATTEMPTS = 3;
 
 export interface Claim {
   versionId: number;
@@ -37,7 +38,8 @@ export async function claimVersion(db: Db, versionId: number): Promise<Claim | n
     from documents d
     where v.id = ${versionId}
       and d.id = v.document_id
-      and (v.status = 'queued' or (v.status = 'extracting' and v.lease_expires_at < now()))
+      and (v.status = 'queued'
+        or (v.status = 'extracting' and v.lease_expires_at < now() and v.attempts < ${MAX_ATTEMPTS}))
       and not exists (
         select 1 from document_versions e
         where e.document_id = v.document_id
@@ -79,5 +81,77 @@ export async function completeVersion(
         values ${sql.join(rows, sql`, `)}`);
     }
     return true;
+  });
+}
+
+export async function extendLease(db: Db, claim: Claim): Promise<boolean> {
+  const rows = await db.execute(sql`
+    update document_versions
+    set lease_expires_at = now() + make_interval(secs => ${LEASE_SECONDS})
+    where id = ${claim.versionId} and claim_token = ${claim.token} and status = 'extracting'
+    returning id`);
+  return rows.length > 0;
+}
+
+export async function failVersion(db: Db, claim: Claim, error: string): Promise<boolean> {
+  const rows = await db.execute(sql`
+    update document_versions
+    set status = 'failed', last_error = ${error}, lease_expires_at = null
+    where id = ${claim.versionId} and claim_token = ${claim.token} and status = 'extracting'
+    returning id`);
+  return rows.length > 0;
+}
+
+export async function recordRun(
+  db: Db,
+  run: {
+    versionId: number;
+    attempt: number;
+    prompt: string | null;
+    rawResponse: string | null;
+    error: string | null;
+  },
+): Promise<void> {
+  await db.execute(sql`
+    insert into extraction_runs (version_id, attempt, prompt, raw_response, error)
+    values (${run.versionId}, ${run.attempt}, ${run.prompt}, ${run.rawResponse}, ${run.error})`);
+}
+
+export async function sweepStranded(db: Db): Promise<{ failed: number[]; stranded: number[] }> {
+  const failed = await db.execute<{ id: number }>(sql`
+    update document_versions
+    set status = 'failed',
+        last_error = ${`extraction did not finish after ${MAX_ATTEMPTS} attempts (the worker crashed or was killed)`},
+        lease_expires_at = null
+    where status = 'extracting' and lease_expires_at < now() and attempts >= ${MAX_ATTEMPTS}
+    returning id`);
+  const stranded = await db.execute<{ id: number }>(sql`
+    select id from document_versions
+    where status = 'queued' or (status = 'extracting' and lease_expires_at < now())
+    order by id`);
+  return { failed: failed.map((r) => Number(r.id)), stranded: stranded.map((r) => Number(r.id)) };
+}
+
+export async function retryVersion(
+  db: Db,
+  versionId: number,
+): Promise<"queued" | "not_found" | "not_failed" | "not_newest"> {
+  return db.transaction(async (tx) => {
+    const [v] = await tx.execute<{ document_id: string }>(sql`
+      select document_id from document_versions where id = ${versionId}`);
+    if (!v) return "not_found";
+    await tx.execute(sql`select 1 from documents where id = ${v.document_id} for update`);
+    const [row] = await tx.execute<{ status: string; newer: boolean }>(sql`
+      select v.status,
+             exists (select 1 from document_versions n
+                     where n.document_id = v.document_id and n.version_number > v.version_number) as newer
+      from document_versions v where v.id = ${versionId}`);
+    if (row!.status !== "failed") return "not_failed";
+    if (row!.newer) return "not_newest";
+    await tx.execute(sql`
+      update document_versions
+      set status = 'queued', attempts = 0, last_error = null, claim_token = null, lease_expires_at = null
+      where id = ${versionId}`);
+    return "queued";
   });
 }
