@@ -8,6 +8,8 @@ import {
   claimVersion,
   extendLease,
   failVersion,
+  LEASE_SECONDS,
+  releaseVersion,
   retryVersion,
   sweepStranded,
 } from "./versions.js";
@@ -50,7 +52,7 @@ test("the heartbeat extends the lease only while the token matches", async () =>
   await db.execute(sql`update document_versions set lease_expires_at = now() + interval '5 seconds' where id = ${versionId}`);
 
   expect(await extendLease(db, claim)).toBe(true);
-  expect((await row(versionId)).lease_left).toBeGreaterThan(50);
+  expect((await row(versionId)).lease_left).toBeGreaterThan(LEASE_SECONDS - 10);
   expect(await extendLease(db, otherToken(claim))).toBe(false);
 });
 
@@ -111,4 +113,20 @@ test("retry: only a failed version that is the newest of its document, and it re
     insert into document_versions (document_id, version_number, pdf_bytes)
     values (${documentId}, 2, ${pdf})`);
   expect(await retryVersion(db, versionId)).toBe("not_newest");
+});
+
+test("a release hands the version back as queued, fenced on the token, refunding the attempt", async () => {
+  const { versionId } = await newVersion();
+  const claim = (await claimVersion(db, versionId))!;
+  expect(await row(versionId)).toMatchObject({ status: "extracting", attempts: 1 });
+
+  expect(await releaseVersion(db, otherToken(claim))).toBe(false);
+  expect(await row(versionId)).toMatchObject({ status: "extracting", attempts: 1 });
+
+  expect(await releaseVersion(db, claim)).toBe(true);
+  expect(await row(versionId)).toMatchObject({ status: "queued", attempts: 0, lease_left: null });
+  expect(await releaseVersion(db, claim)).toBe(false);
+
+  const again = (await claimVersion(db, versionId))!;
+  expect(again.attempt).toBe(1);
 });

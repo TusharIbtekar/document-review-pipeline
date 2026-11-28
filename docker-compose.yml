@@ -52,6 +52,7 @@ services:
     build: .
     restart: unless-stopped
     command: pnpm --filter @drp/worker start
+    stop_grace_period: 30s
     env_file:
       - path: .env
         required: false

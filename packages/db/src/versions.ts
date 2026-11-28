@@ -2,7 +2,7 @@ import { compareField, type DocumentType, FIELDS } from "@drp/core";
 import { sql } from "drizzle-orm";
 import type { Db } from "./client.js";
 
-export const LEASE_SECONDS = 60;
+export const LEASE_SECONDS = 30;
 export const MAX_ATTEMPTS = 3;
 
 export interface Claim {
@@ -155,6 +155,17 @@ export async function extendLease(db: Db, claim: Claim): Promise<boolean> {
   const rows = await db.execute(sql`
     update document_versions
     set lease_expires_at = now() + make_interval(secs => ${LEASE_SECONDS})
+    where id = ${claim.versionId} and claim_token = ${claim.token} and status = 'extracting'
+    returning id`);
+  return rows.length > 0;
+}
+
+// A deliberate hand-back (worker shutdown), not a crash, so the attempt it used is refunded.
+export async function releaseVersion(db: Db, claim: Claim): Promise<boolean> {
+  const rows = await db.execute(sql`
+    update document_versions
+    set status = 'queued', claim_token = null, lease_expires_at = null,
+        attempts = greatest(attempts - 1, 0)
     where id = ${claim.versionId} and claim_token = ${claim.token} and status = 'extracting'
     returning id`);
   return rows.length > 0;

@@ -7,14 +7,16 @@ import {
   failVersion,
   nextQueuedVersion,
   recordRun,
+  releaseVersion,
   sweepStranded,
 } from "@drp/db";
 import { setTimeout as sleep } from "node:timers/promises";
 import { type Extraction, ExtractionError, type Extractor } from "./extract.js";
 
-export type Outcome = "skipped" | "extracted" | "failed" | "stale";
+export type Outcome = "skipped" | "extracted" | "failed" | "stale" | "released";
 
 export const STALE_RUN = "discarded: the claim was lost to another worker";
+export const RELEASED_RUN = "released: the worker shut down before the extraction finished";
 
 export interface ProcessDeps {
   db: Db;
@@ -23,6 +25,7 @@ export interface ProcessDeps {
   enqueue?: (versionId: number) => Promise<unknown>;
   save?: typeof completeVersion;
   saveRetryMs?: number[];
+  shutdown?: AbortSignal;
 }
 
 // Driver errors wrap the SQL and its parameters; the database's own message is the part worth showing.
@@ -51,7 +54,7 @@ export async function processVersion(deps: ProcessDeps, versionId: number): Prom
   const claim = await claimVersion(deps.db, versionId);
   if (!claim) return "skipped";
   const outcome = await runClaim(deps, claim);
-  if (outcome !== "stale" && deps.enqueue) {
+  if ((outcome === "extracted" || outcome === "failed") && deps.enqueue) {
     const next = await nextQueuedVersion(deps.db, claim.documentId);
     if (next !== null) await deps.enqueue(next).catch(() => {});
   }
@@ -59,7 +62,7 @@ export async function processVersion(deps: ProcessDeps, versionId: number): Prom
 }
 
 async function runClaim(deps: ProcessDeps, claim: Claim): Promise<Outcome> {
-  const { db, extract, heartbeatMs = 20_000, save = completeVersion, saveRetryMs = [1_000, 3_000] } = deps;
+  const { db, extract, heartbeatMs = 10_000, save = completeVersion, saveRetryMs = [1_000, 3_000] } = deps;
 
   const lost = new AbortController();
   const heartbeat = setInterval(() => {
@@ -80,12 +83,18 @@ async function runClaim(deps: ProcessDeps, claim: Claim): Promise<Outcome> {
   try {
     let result: Extraction;
     try {
-      result = await extract(claim, lost.signal);
+      const stop = deps.shutdown ? AbortSignal.any([lost.signal, deps.shutdown]) : lost.signal;
+      result = await extract(claim, stop);
     } catch (err) {
       const run = err instanceof ExtractionError ? err : {};
       if (lost.signal.aborted) {
         await log(run, STALE_RUN);
         return "stale";
+      }
+      if (deps.shutdown?.aborted) {
+        const released = await releaseVersion(db, claim);
+        await log(run, released ? RELEASED_RUN : STALE_RUN);
+        return released ? "released" : "stale";
       }
       const message = err instanceof Error ? err.message : String(err);
       await log(run, message);

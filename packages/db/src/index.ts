@@ -26,6 +26,7 @@ export {
   MAX_ATTEMPTS,
   nextQueuedVersion,
   recordRun,
+  releaseVersion,
   retryVersion,
   sweepStranded,
   type ValueInput,

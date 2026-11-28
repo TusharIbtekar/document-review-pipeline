@@ -6,6 +6,9 @@ import { chooseExtractor } from "./extract.js";
 import { processVersion, sweep } from "./process.js";
 
 const SWEEP_MS = 30_000;
+// compose gives the worker 30s (stop_grace_period) before SIGKILL; hand back what's still running before then.
+const SHUTDOWN_DEADLINE_MS = 25_000;
+const shutdown = new AbortController();
 const redisUrl = process.env.REDIS_URL ?? "redis://localhost:6379";
 const db = connect(process.env.DATABASE_URL ?? "postgres://drp@localhost:5432/drp");
 const extract = chooseExtractor(process.env);
@@ -13,7 +16,7 @@ const extract = chooseExtractor(process.env);
 const worker = new Worker<ExtractJob>(
   QUEUE_NAME,
   async (job) => {
-    const outcome = await processVersion({ db, extract, enqueue }, job.data.versionId);
+    const outcome = await processVersion({ db, extract, enqueue, shutdown: shutdown.signal }, job.data.versionId);
     console.log(`version ${job.data.versionId}: ${outcome}`);
   },
   { connection: new Redis(redisUrl, { maxRetriesPerRequest: null }), concurrency: 4 },
@@ -43,8 +46,12 @@ const sweeper = setInterval(() => void runSweep(), SWEEP_MS);
 for (const signal of ["SIGINT", "SIGTERM"] as const) {
   process.once(signal, () => {
     clearInterval(sweeper);
+    const deadline = setTimeout(() => shutdown.abort(), SHUTDOWN_DEADLINE_MS);
     void Promise.all([worker.close(), queue.close()])
-      .then(() => db.$client.end())
+      .then(() => {
+        clearTimeout(deadline);
+        return db.$client.end();
+      })
       .then(() => process.exit(0));
   });
 }

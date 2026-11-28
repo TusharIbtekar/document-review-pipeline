@@ -1,12 +1,12 @@
 import { type ExtractJob, FIELDS, jobOptions } from "@drp/core";
-import { connect, createDocument, type Db, getDocument, retryVersion } from "@drp/db";
+import { connect, createDocument, type Db, getDocument, LEASE_SECONDS, retryVersion } from "@drp/db";
 import { prepareTestDatabase, resetTestDatabase } from "@drp/db/testing";
 import { Queue, Worker } from "bullmq";
 import { Redis } from "ioredis";
 import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, beforeEach, expect, test, vi } from "vitest";
 import { type Extractor, fakeExtractor } from "./extract.js";
-import { processVersion, STALE_RUN, sweep } from "./process.js";
+import { processVersion, RELEASED_RUN, STALE_RUN, sweep } from "./process.js";
 
 const REDIS_URL = process.env.TEST_REDIS_URL ?? "redis://localhost:6379";
 const pdf = Buffer.from("%PDF-1.4 test");
@@ -71,7 +71,7 @@ test("the heartbeat keeps the lease alive, and aborts the extraction once the cl
 
   await vi.waitFor(async () => expect(await leaseLeft(versionId)).toBeGreaterThan(0));
   await db.$client`update document_versions set lease_expires_at = now() + interval '2 seconds' where id = ${versionId}`;
-  await vi.waitFor(async () => expect(await leaseLeft(versionId)).toBeGreaterThan(50));
+  await vi.waitFor(async () => expect(await leaseLeft(versionId)).toBeGreaterThan(LEASE_SECONDS - 10));
 
   await db.$client`update document_versions set claim_token = gen_random_uuid() where id = ${versionId}`;
   const started = Date.now();
@@ -139,4 +139,25 @@ test("a finished job's id can be enqueued again", async () => {
     producer.disconnect();
     consumer.disconnect();
   }
+});
+
+test("a shutdown mid-extraction hands the version back: queued, attempt refunded, run logged, then extracted", async () => {
+  const { documentId, versionId } = await newVersion();
+  const shutdown = new AbortController();
+  const run = processVersion({ db, extract: fakeExtractor(2000), shutdown: shutdown.signal }, versionId);
+  await vi.waitFor(async () => expect((await view(documentId)).currentVersion.status).toBe("extracting"));
+
+  const started = Date.now();
+  shutdown.abort();
+  expect(await run).toBe("released");
+  expect(Date.now() - started).toBeLessThan(1000);
+
+  const attempts = async () =>
+    (await db.$client<{ attempts: number }[]>`select attempts from document_versions where id = ${versionId}`)[0]!.attempts;
+  expect((await view(documentId)).currentVersion.status).toBe("queued");
+  expect(await attempts()).toBe(0);
+  expect(await runs(versionId)).toEqual([{ attempt: 1, error: RELEASED_RUN }]);
+
+  expect(await processVersion({ db, extract: fakeExtractor(0) }, versionId)).toBe("extracted");
+  expect(await attempts()).toBe(1);
 });
