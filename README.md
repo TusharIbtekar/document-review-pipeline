@@ -6,6 +6,8 @@ Design decisions, with the reasoning behind each: [docs/decisions.md](docs/decis
 
 ## Run it
 
+Needs Docker Compose 2.24 or later (for the optional `env_file`). The tests run on the host and need Node 26 and pnpm 9.12.3.
+
 ```sh
 cp .env.example .env        # then set ANTHROPIC_API_KEY in .env
 docker compose up
@@ -211,7 +213,7 @@ All three seeded fixtures and the revised invoice were run through Claude Haiku 
 
 ## How this was built with Claude Code
 
-I built this with Claude Code (Claude Opus 5.5 for most of the build, Claude Fable 5.2 for the planning step). 
+I built this with Claude Code (Claude Opus 5.5 for most of the build, Claude Fable 5.2 for the planning step).
 
 - **Designed first.** Made the system design on paper first. Shared the decision with Claude to evaluate the ideas.
 - **I made the decisions; Claude asked.** Before any code, Claude interviewed me in rounds about the schema, the queue, carry-over and failure handling. Those answers became [docs/decisions.md](docs/decisions.md), and [docs/plan.md](docs/plan.md) turned the brief into a testable checklist and an order of slices.
