@@ -188,6 +188,7 @@ Anything else goes to pending.
 - PDF with no extractable text (empty after whitespace normalization): `failed`, `last_error` = clear reason (e.g. "PDF contains no extractable text").
 - `POST /versions/:id/retry`: only on a `failed` version that is the newest version of its document (any status for the newer one). Otherwise 409. Resets `attempts` to 0, sets `queued`, enqueues.
 - Crashes are separate from errors: the sweeper recovers them, and after 3 attempts the version becomes `failed`.
+- A failed save retries the save, not the extraction: up to 3 tries about 1s and 3s apart, with the same model answer and the same claim (the token fence makes a retry safe). If it still fails, the run is logged with its prompt and raw response and the version is set `failed` with "could not save the extraction: <the database's message>", retryable from the UI. The database's own message is used, never the driver's, which embeds the SQL and its parameters. If Postgres is unreachable even for that, the lease and the sweeper take over as for a crash.
 
 ## 9. UI
 

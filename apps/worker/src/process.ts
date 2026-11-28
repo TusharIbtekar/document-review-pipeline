@@ -9,6 +9,7 @@ import {
   recordRun,
   sweepStranded,
 } from "@drp/db";
+import { setTimeout as sleep } from "node:timers/promises";
 import { type Extraction, ExtractionError, type Extractor } from "./extract.js";
 
 export type Outcome = "skipped" | "extracted" | "failed" | "stale";
@@ -20,6 +21,30 @@ export interface ProcessDeps {
   extract: Extractor;
   heartbeatMs?: number;
   enqueue?: (versionId: number) => Promise<unknown>;
+  save?: typeof completeVersion;
+  saveRetryMs?: number[];
+}
+
+// Driver errors wrap the SQL and its parameters; the database's own message is the part worth showing.
+function dbErrorText(err: unknown): string {
+  const cause = (err as { cause?: unknown }).cause;
+  const source = cause instanceof Error ? cause : err;
+  return (source instanceof Error ? source.message : String(source)).slice(0, 300);
+}
+
+async function saveWithRetry(
+  save: typeof completeVersion,
+  args: Parameters<typeof completeVersion>,
+  retryMs: number[],
+): Promise<boolean> {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      return await save(...args);
+    } catch (err) {
+      if (attempt >= retryMs.length) throw err;
+      await sleep(retryMs[attempt]);
+    }
+  }
 }
 
 export async function processVersion(deps: ProcessDeps, versionId: number): Promise<Outcome> {
@@ -34,7 +59,7 @@ export async function processVersion(deps: ProcessDeps, versionId: number): Prom
 }
 
 async function runClaim(deps: ProcessDeps, claim: Claim): Promise<Outcome> {
-  const { db, extract, heartbeatMs = 20_000 } = deps;
+  const { db, extract, heartbeatMs = 20_000, save = completeVersion, saveRetryMs = [1_000, 3_000] } = deps;
 
   const lost = new AbortController();
   const heartbeat = setInterval(() => {
@@ -66,7 +91,20 @@ async function runClaim(deps: ProcessDeps, claim: Claim): Promise<Outcome> {
       await log(run, message);
       return (await failVersion(db, claim, message)) ? "failed" : "stale";
     }
-    const completed = await completeVersion(db, claim, result);
+    let completed: boolean;
+    try {
+      completed = await saveWithRetry(save, [db, claim, result], saveRetryMs);
+    } catch (err) {
+      const message = `could not save the extraction: ${dbErrorText(err)}`;
+      await log(result, message).catch(() => {});
+      let failed: boolean;
+      try {
+        failed = await failVersion(db, claim, message);
+      } catch {
+        throw err; // The database is unreachable: the lease expires and the sweeper retries.
+      }
+      return failed ? "failed" : "stale";
+    }
     await log(result, completed ? null : STALE_RUN);
     return completed ? "extracted" : "stale";
   } finally {
