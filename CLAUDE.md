@@ -15,6 +15,7 @@ Revised versions are re-extracted, and reviews whose evidence is unchanged carry
 - Ask before adding a dependency.
 - Work one slice at a time and show the diff before moving on.
 - Follow conventional commits
+- The pre-commit hook blocks secrets and runs lint, typecheck and unit tests. Never bypass it with `--no-verify`.
 
 ## Commands
 

@@ -1,0 +1,11 @@
+if git diff --cached --name-only --diff-filter=ACMR | grep -qE '(^|/)\.env$'; then
+  echo "pre-commit: refusing to commit a .env file; keys belong only in the untracked .env" >&2
+  exit 1
+fi
+
+if git diff --cached -U0 --diff-filter=ACMR | grep -E '^\+' | grep -qE 'sk-ant-[A-Za-z0-9_-]{8,}'; then
+  echo "pre-commit: the staged changes contain what looks like an Anthropic API key" >&2
+  exit 1
+fi
+
+pnpm turbo run lint typecheck test

@@ -33,7 +33,7 @@ docker compose up -d postgres redis
 pnpm test:integration                           # runs against a separate drp_test database
 ```
 
-No test calls the real LLM API.
+No test calls the real LLM API. A husky pre-commit hook (installed by `pnpm install`) refuses a staged `.env` or Anthropic key, then runs lint, typecheck and the unit tests.
 
 ## Layout
 

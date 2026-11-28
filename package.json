@@ -12,11 +12,13 @@
     "test:integration": "turbo run test:integration --concurrency=1",
     "lint": "turbo run lint",
     "typecheck": "turbo run typecheck",
-    "dev": "turbo run dev"
+    "dev": "turbo run dev",
+    "prepare": "husky"
   },
   "devDependencies": {
     "@types/node": "^26.6.11",
     "eslint": "^10.16.0",
+    "husky": "^9.1.7",
     "tsx": "^4.23.15",
     "turbo": "^2.11.13",
     "typescript": "~6.0.3",
