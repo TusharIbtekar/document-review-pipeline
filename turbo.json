@@ -1,5 +1,10 @@
 {
   "$schema": "https://turbo.build/schema.json",
+  "globalDependencies": [
+    "tsconfig.base.json",
+    "eslint.config.js",
+    "fixtures/**"
+  ],
   "tasks": {
     "build": {
       "dependsOn": [
