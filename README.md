@@ -142,9 +142,10 @@ All three seeded fixtures and the revised invoice were run through Claude Haiku 
 
 I built this with Claude Code (Claude Opus 5.5 for most of the build, Claude Fable 5.2 for the planning step). 
 
-- **Designed first** Made the system design on paper first. Shared the decision with Claude to evaluate the ideas.
+- **Designed first.** Made the system design on paper first. Shared the decision with Claude to evaluate the ideas.
 - **I made the decisions; Claude asked.** Before any code, Claude interviewed me in rounds about the schema, the queue, carry-over and failure handling. Those answers became [docs/decisions.md](docs/decisions.md), and [docs/plan.md](docs/plan.md) turned the brief into a testable checklist and an order of slices.
 - **One slice at a time, a commit per step.** Each slice came with its tests (failure cases first), and every step is its own commit, so each can be reviewed on its own. [CLAUDE.md](CLAUDE.md) holds the rules it worked under: `decisions.md` is the source of truth, a test is never changed just to make it pass, a new dependency needs my OK, no secrets.
+- **Reviewed diffs.** Every change was reviewed and evaluated.
 - **Parallel work in isolated worktrees.** Pieces that didn't depend on each other (the pure `core` logic, the review API, the three UI slices) went to subagents in separate git worktrees. The main session reviewed and merged each one.
 - **Checks on the real stack,** not just the tests: killing the worker and flushing Redis mid-extraction, plain `docker compose up` on a fresh clone, and the real model on every fixture.
 - **Guardrails that stay:** the pre-commit hook, and three agents in `.claude/agents/`: `code-reviewer` (checks a diff against the decisions), `qa` (runs the checklist), and `submission-evaluator` (grades the project against the brief).
