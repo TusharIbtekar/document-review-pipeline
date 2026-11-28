@@ -184,7 +184,7 @@ Anything else goes to pending.
 - Gaps can be approved (confirming the field is absent) or corrected (supplying a value).
 - A corrected value is normalized per field type like an extracted one (e.g. `$5,300.00` is stored as `5300.00`), so it compares the same way. Unlike an extracted value, a correction that doesn't parse for its type (a date, money, percent or number field) is rejected with 400 and an example of the expected format, because a typo is best caught while the reviewer is still on the row. Text fields accept anything.
 - Reviews are accepted only on values of the document's newest `extracted` version; any other value gets 409. A newer version that is still `queued` or `extracting` does not block reviews on the newest extracted one.
-- `POST /values/:id/review` and the carry-over transaction both take `SELECT ... FOR UPDATE` on the `documents` row. A review submitted while carry-over runs either lands before it (and is carried) or after it (and is rejected because a newer version is now the newest extracted). No review is lost between versions.
+- `POST /values/:id/review` and the carry-over transaction both take `SELECT ... FOR UPDATE` on the `documents` row. A review submitted while carry-over runs either lands before it (and is carried) or after it (and is rejected because a newer version is now the newest extracted). No review is lost between versions. `review-order.int.test.ts` forces both orders by holding the lock while the two queue behind it.
 
 ## 8. Failures and retry
 
