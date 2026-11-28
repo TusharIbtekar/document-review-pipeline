@@ -95,7 +95,7 @@ Debugging record of every LLM call, including runs whose result was discarded be
 | version_id        | FK `document_versions.id` |
 | field_key         | e.g. `total_amount` |
 | value             | Canonical form per field type (section 6); null when the field is a gap |
-| evidence_quote    | Must appear in the version's `parsed_text` (whitespace-normalized), else stored as a gap. A gap whose quote failed the check keeps that quote, for debugging; the UI never shows it as evidence |
+| evidence_quote    | Must appear in the version's `parsed_text` (whitespace-normalized), else stored as a gap. The value as the model returned it must also appear inside its quote (whitespace-collapsed, case-insensitive), else a gap: a real quote paired with an invented value is rejected. Checked against all 80 values in 16 stored real responses before adding it: none would have been rejected. A gap whose quote failed the check keeps that quote, for debugging; the UI never shows it as evidence |
 | gap_reason        | Set when `value` is null (not found, or evidence failed validation) |
 | previous_value_id | FK `extracted_values.id`: same field in the carry-over source version (section 6). Null when no earlier extracted version exists |
 | changed           | false only when the field passes the "unchanged" test (section 6) or both versions are gaps; always false when there is no earlier extracted version |

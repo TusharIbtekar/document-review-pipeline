@@ -1,6 +1,6 @@
 import { FIELDS } from "@drp/core";
 import { expect, test } from "vitest";
-import { buildValues, EVIDENCE_NOT_FOUND, type ModelField, NOT_RETURNED } from "./values.js";
+import { buildValues, EVIDENCE_NOT_FOUND, type ModelField, NOT_RETURNED, VALUE_NOT_IN_QUOTE } from "./values.js";
 
 const text = `Invoice Number: INV-2025-0847
 Issue Date: 2025-09-14
@@ -59,4 +59,18 @@ test("a value with no evidence quote is a gap, and an empty not-found reason get
     text,
   );
   expect(rows.map((r) => r.gapReason)).toEqual([EVIDENCE_NOT_FOUND, "not found in the document"]);
+});
+
+test("a real quote paired with a value it doesn't contain is a gap, keeping the quote", () => {
+  const [total] = buildValues(
+    FIELDS.invoice.filter((f) => f.field === "total_amount"),
+    { total_amount: found("$9,999.00", "Total Due: $5,230.29") },
+    text,
+  );
+  expect(total).toEqual({
+    fieldKey: "total_amount",
+    value: null,
+    evidenceQuote: "Total Due: $5,230.29",
+    gapReason: VALUE_NOT_IN_QUOTE,
+  });
 });

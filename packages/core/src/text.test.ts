@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { evidenceAppears, normalizeWhitespace } from "./text.js";
+import { evidenceAppears, normalizeWhitespace, valueInQuote } from "./text.js";
 
 const INVOICE_TOTALS = [
   "                                              Subtotal:       $4,815.00",
@@ -46,5 +46,19 @@ describe("evidenceAppears", () => {
 
   it.each(["", "   ", "\n\t "])("fails on an empty or whitespace-only quote %j", (q) => {
     expect(evidenceAppears(q, INVOICE_TOTALS)).toBe(false);
+  });
+});
+
+describe("valueInQuote", () => {
+  it("accepts a value written inside its quote, across whitespace and case", () => {
+    expect(valueInQuote("$5,230.29", "Total Due:      $5,230.29")).toBe(true);
+    expect(valueInQuote("twenty-four (24)", "shall be twenty-four (24)\nmonths")).toBe(true);
+    expect(valueInQuote("Meridian Office Supplies LLC", "MERIDIAN OFFICE SUPPLIES LLC")).toBe(true);
+  });
+
+  it("rejects a real quote paired with a value it doesn't contain, and an empty value", () => {
+    expect(valueInQuote("$9,999.00", "Total Due: $5,230.29")).toBe(false);
+    expect(valueInQuote("2025-10-15", "Due Date: 2025-10-14")).toBe(false);
+    expect(valueInQuote("  ", "Total Due: $5,230.29")).toBe(false);
   });
 });
