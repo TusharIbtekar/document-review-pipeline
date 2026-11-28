@@ -60,6 +60,7 @@ services:
       REDIS_URL: redis://redis:6379
       FAKE_LLM: ${FAKE_LLM:-}
       FAKE_LLM_DELAY_MS: ${FAKE_LLM_DELAY_MS:-1000}
+      FAKE_LLM_FAIL: ${FAKE_LLM_FAIL:-}
     depends_on:
       migrate: { condition: service_completed_successfully }
       redis: { condition: service_healthy }
