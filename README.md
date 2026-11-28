@@ -99,15 +99,35 @@ A correction never replaces the extracted value; it sits beside it in `reviews`.
 **Postgres decides; Redis only carries wake-up calls.** A job is just "look at version N" (id `version-N`), and a worker acts only when Postgres agrees.
 
 ```mermaid
-flowchart LR
-    browser["Browser"] --> web["web<br/>React + vite preview"]
-    web -- "/api proxy" --> api["api<br/>Fastify"]
-    api -- "write version, read, review" --> pg[("Postgres<br/>system of record")]
+---
+config:
+  flowchart:
+    curve: step
+---
+flowchart TB
+    browser["Browser"] --> web["web<br/>React UI"]
+    web -- "/api proxy" --> api["api<br/>Fastify HTTP"]
     api -- "enqueue version-N" --> redis[("Redis<br/>BullMQ jobs only")]
-    redis -- "job" --> worker["worker<br/>BullMQ + sweeper"]
-    worker -- "claim, heartbeat, fenced save" --> pg
-    worker -- "re-enqueue stranded versions" --> redis
+    api -- "write versions and reviews" --> pg[("Postgres<br/>system of record")]
+    redis -- "job version-N" --> worker
+
+    subgraph worker["worker: one extraction"]
+        direction LR
+        claim["Claim<br/>token + 60s lease"] --> parse["Parse<br/>PDF text"]
+        parse --> ask["Ask Claude<br/>strict tool"]
+        ask --> check["Check evidence<br/>quote in text,<br/>value in quote"]
+        check --> save["Fenced save<br/>values + carried-over<br/>reviews"]
+    end
+
+    subgraph background["worker: background"]
+        direction LR
+        hb["Heartbeat<br/>extends the lease<br/>every 20s"]
+        sw["Sweeper<br/>re-enqueues stranded<br/>versions every 30s"]
+    end
+
     worker -- "extract fields" --> claude["Claude Haiku 5.5"]
+    worker -- "claim and save" --> pg
+    background -- "lease, stranded versions" --> pg
 ```
 
 ```mermaid
@@ -135,17 +155,20 @@ sequenceDiagram
 ```
 
 ```mermaid
-stateDiagram-v2
-    [*] --> queued: upload or new version
-    queued --> extracting: claim, once no earlier version is busy
-    extracting --> extracted: fenced save
-    extracting --> failed: error, or save keeps failing
-    extracting --> stalled: worker died, lease expired
-    stalled --> extracting: sweeper, new claim
-    stalled --> failed: 3 claims without finishing
-    failed --> queued: Retry
-    extracted --> [*]
-    note right of stalled: still extracting in Postgres, shown as Stalled
+---
+config:
+  flowchart:
+    curve: step
+---
+flowchart LR
+    upload(["upload or<br/>new version"]) --> queued
+    queued -- "claim, once no earlier<br/>version is busy" --> extracting
+    extracting -- "fenced save" --> extracted
+    extracting -- "error, or save<br/>keeps failing" --> failed
+    extracting -- "worker died,<br/>lease expired" --> stalled["stalled<br/>still extracting in Postgres,<br/>shown as Stalled"]
+    stalled -- "sweeper,<br/>new claim" --> extracting
+    stalled -- "3 claims without<br/>finishing" --> failed
+    failed -- "Retry" --> queued
 ```
 
 | What fails | What happens |
