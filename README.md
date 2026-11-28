@@ -107,8 +107,10 @@ A correction never replaces the extracted value; it sits beside it in `reviews`.
 | What fails | What happens |
 | --- | --- |
 | Redis down at upload | 201 anyway; the sweeper enqueues the version once Redis is back. |
+| Postgres down at upload | The API answers 500 at once with a generic error (the SQL stays in the API log) and writes nothing. Uploads work again as soon as Postgres is back; tested. |
+| Postgres down mid-extraction | The finished extraction can't be saved and the heartbeat stops, so once the lease expires the version shows as stalled. When Postgres returns, the sweeper hands it on and it is extracted again. In a test with a 30-second fake extraction, it reached `extracted` about 70 seconds after Postgres came back, with nothing lost or duplicated. |
 | `FLUSHALL`, then restart | Nothing lost: values, reviews and statuses are in Postgres. The sweeper re-enqueues anything mid-flight. In a run with a 30-second fake extraction, 31 existing values were untouched and the stranded version finished 91 seconds after the restart. |
-| Worker killed mid-extraction | The lease expires and the version is reclaimed; same 91 seconds in the test. Note that Docker treats `docker kill` as a manual stop, so a killed container has to be started again (`docker compose up -d`). For crashes, the api, worker and web services have `restart: unless-stopped`. |
+| Worker killed mid-extraction | The lease expires, the UI shows the version as stalled, and it is reclaimed; same 91 seconds in the test. Note that Docker treats `docker kill` as a manual stop, so a killed container has to be started again (`docker compose up -d`). For crashes, the api, worker and web services have `restart: unless-stopped`. |
 | Two workers on one version | Only the current claim token can write. The other worker's result is discarded and logged as a stale run. |
 | LLM error, timeout or refusal | `failed` with the reason, plus a logged run with the prompt. Retry with `POST /versions/:id/retry`, or the Retry button. |
 | Same version extracted twice | The claim lets one run through, the fenced write lets one commit, and the unique constraint backs both. |
