@@ -153,7 +153,7 @@ I built this with Claude Code (Claude Opus 5.5 for most of the build, Claude Fab
 - **No quote highlighting** inside the full document text.
 - **No auth, no pagination, no deploy.**
 - **`FAKE_LLM` leaves the parsed text empty**, so carry-over always reports "changed" under it. It is only meant for recovery tests.
-- **A version whose worker is gone shows `extracting`** until a worker comes back and reclaims it. Next: show "stalled" when the lease has expired.
+- **A version whose worker dies is retried, not resumed.** Once its 60-second lease expires the UI shows it as stalled, and the sweeper hands it to the next running worker, which starts the extraction over. Next: release claims on a clean shutdown, so a restart picks them up at once instead of after the lease.
 - **Values are shown in canonical form** (`5230.29`, `2025-10-14`), without currency or locale formatting.
 
 ## At 10,000 documents

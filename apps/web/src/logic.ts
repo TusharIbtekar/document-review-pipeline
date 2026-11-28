@@ -18,6 +18,8 @@ export const humanize = (key: string) => {
 
 export const inProgress = (status: Status) => status === "queued" || status === "extracting";
 
+export const statusLabel = (v: { status: Status; stalled: boolean }) => (v.stalled ? "Stalled" : humanize(v.status));
+
 export const shouldPoll = (versions: { status: Status }[]) => versions.some((v) => inProgress(v.status));
 
 // A missing `item` is a field the extraction never returned; it is shown as a gap, not dropped.

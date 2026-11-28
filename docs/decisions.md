@@ -199,6 +199,8 @@ Anything else goes to pending.
 
 `GET /documents/:id` returns every version's number, status and `last_error`, plus the values of the newest `extracted` version, and names the version those values are from. While a newer version is `queued`, `extracting` or `failed`, the values returned are still the previous extracted version's, so the reviewer keeps working. `?version=N` returns another version's values, which is how older versions and their reviews stay queryable.
 
+Each version also carries `stalled`: true when it is `extracting` but its lease has expired, so its worker died and the sweeper has not handed it on yet. The UI shows such a version as "Stalled", with a banner saying it is retried once a worker is running, instead of claiming it is being extracted. It is derived from the lease in SQL; nothing extra is stored.
+
 Each value also carries its current `review` (null means pending), `changed`, and `previous`: the same field in the carry-over source version, with its value, quote, gap reason and current review. That is what the UI shows beside a changed value or a reviewed gap.
 
 Beyond the brief's endpoints: `GET /documents` lists each document with its newest version and its progress (for the UI list), and `GET /documents/:id/progress` returns the counts for the newest extracted version.

@@ -48,7 +48,7 @@ export function DocumentPage({ id, version }: { id: string; version: number | un
               <h1>{doc.title}</h1>
               <p className="meta">
                 {humanize(doc.type)}, version {doc.currentVersion.number}
-                <StatusBadge status={doc.currentVersion.status} />
+                <StatusBadge version={doc.currentVersion} />
               </p>
             </div>
             {!readOnly && <UploadVersion documentId={doc.id} onUploaded={reload} />}
@@ -109,6 +109,17 @@ function VersionState({ version, onRetried }: { version: Version; onRetried: () 
     }
   }
 
+  if (version.stalled) {
+    return (
+      <div className="notice progress is-stalled" role="status">
+        <span className="live-dot" aria-hidden="true" />
+        <p>
+          <strong>Version {version.number} has stalled</strong>
+          <span>Its worker stopped mid-extraction. It is retried automatically once a worker is running</span>
+        </p>
+      </div>
+    );
+  }
   if (inProgress(version.status)) {
     const extracting = version.status === "extracting";
     return (
@@ -357,7 +368,7 @@ function Versions({ doc }: { doc: DocumentDetail }) {
         {doc.versions.map((v) => (
           <li key={v.id}>
             <span>Version {v.number}</span>
-            <StatusBadge status={v.status} />
+            <StatusBadge version={v} />
             {link(v)}
           </li>
         ))}

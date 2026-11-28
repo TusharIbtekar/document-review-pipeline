@@ -113,3 +113,16 @@ test("listDocuments shows each document with its newest version", async () => {
     [b.documentId, "b", 1, "queued"],
   ]);
 });
+
+test("a version extracting with an expired lease is reported as stalled, in the document and the list", async () => {
+  const { documentId, versionId } = await createDocument(db, { type: "invoice", title: "t", pdf });
+  await claimVersion(db, versionId);
+  const stalled = async () => [
+    (await getDocument(db, documentId))!.currentVersion.stalled,
+    (await listDocuments(db)).find((d) => d.id === documentId)!.currentVersion.stalled,
+  ];
+
+  expect(await stalled()).toEqual([false, false]);
+  await db.execute(sql`update document_versions set lease_expires_at = now() - interval '1 second' where id = ${versionId}`);
+  expect(await stalled()).toEqual([true, true]);
+});

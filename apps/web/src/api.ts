@@ -7,6 +7,7 @@ export interface Version {
   number: number;
   status: Status;
   lastError: string | null;
+  stalled: boolean;
 }
 
 export interface DocumentSummary {

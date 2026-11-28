@@ -1,12 +1,14 @@
 import { DOCUMENT_TYPES } from "@drp/core";
 import { type FormEvent, useState } from "react";
-import { type DocumentSummary, errorMessage, type Progress, type Status, uploadDocument, usePolled } from "./api";
-import { humanize, progressText, shouldPoll } from "./logic";
+import { type DocumentSummary, errorMessage, type Progress, uploadDocument, usePolled, type Version } from "./api";
+import { humanize, progressText, shouldPoll, statusLabel } from "./logic";
 
 const busy = (docs: (DocumentSummary & { progress: Progress })[]) => shouldPoll(docs.map((d) => d.currentVersion));
 
-export function StatusBadge({ status }: { status: Status }) {
-  return <span className={`status status-${status}`}>{humanize(status)}</span>;
+export function StatusBadge({ version }: { version: Pick<Version, "status" | "stalled"> }) {
+  return (
+    <span className={`status status-${version.stalled ? "stalled" : version.status}`}>{statusLabel(version)}</span>
+  );
 }
 
 export function DocumentList() {
@@ -44,7 +46,7 @@ export function DocumentList() {
                 <td data-label="Type">{humanize(d.type)}</td>
                 <td data-label="Version">{d.currentVersion.number}</td>
                 <td data-label="Status">
-                  <StatusBadge status={d.currentVersion.status} />
+                  <StatusBadge version={d.currentVersion} />
                   {d.currentVersion.status === "failed" && d.currentVersion.lastError && (
                     <div className="error-text">{d.currentVersion.lastError}</div>
                   )}

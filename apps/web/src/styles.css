@@ -137,6 +137,10 @@ tbody th {
   color: var(--negative);
 }
 
+.status-stalled::before {
+  background: var(--muted);
+}
+
 .tag {
   margin-left: 8px;
   color: var(--muted);
@@ -238,6 +242,19 @@ tbody th {
   height: 8px;
   border-radius: 50%;
   background: var(--accent);
+}
+
+.progress.is-stalled {
+  background: var(--raised);
+  border-color: var(--hairline-strong);
+}
+
+.progress.is-stalled strong {
+  color: var(--text);
+}
+
+.progress.is-stalled .live-dot {
+  background: var(--muted);
 }
 
 .live-dot.is-live,

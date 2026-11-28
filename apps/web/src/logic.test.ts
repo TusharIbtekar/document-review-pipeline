@@ -10,6 +10,7 @@ import {
   progressText,
   shouldPoll,
   stateLabel,
+  statusLabel,
   valueRows,
 } from "./logic";
 
@@ -246,5 +247,14 @@ describe("progressText", () => {
     [{ total: 5, pending: 0, carriedOver: 5 }, "All 5 reviewed, 5 carried over"],
   ])("%j -> %s", (p, text) => {
     expect(progressText(p)).toBe(text);
+  });
+});
+
+describe("statusLabel", () => {
+  it("names an extracting version whose lease expired as stalled, and other states as themselves", () => {
+    expect(statusLabel({ status: "extracting", stalled: true })).toBe("Stalled");
+    expect(statusLabel({ status: "extracting", stalled: false })).toBe("Extracting");
+    expect(statusLabel({ status: "queued", stalled: false })).toBe("Queued");
+    expect(statusLabel({ status: "failed", stalled: false })).toBe("Failed");
   });
 });

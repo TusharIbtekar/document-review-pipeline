@@ -8,6 +8,7 @@ export interface VersionSummary {
   number: number;
   status: "queued" | "extracting" | "extracted" | "failed";
   lastError: string | null;
+  stalled: boolean;
 }
 
 export interface ValueView {
@@ -55,6 +56,12 @@ function toReview(
   };
 }
 
+// Extracting with an expired lease: its worker died and the sweeper hasn't handed it to another yet.
+const STALLED = {
+  v: sql`(v.status = 'extracting' and v.lease_expires_at < now())`,
+  bare: sql`(status = 'extracting' and lease_expires_at < now())`,
+};
+
 export async function createDocument(
   db: Db,
   input: { type: string; title: string; pdf: Buffer },
@@ -84,9 +91,11 @@ export async function listDocuments(
     version_number: number;
     status: VersionSummary["status"];
     last_error: string | null;
+    stalled: boolean;
   }>(sql`
     select d.id, d.type, d.title,
-           v.id as version_id, v.version_number, v.status, v.last_error
+           v.id as version_id, v.version_number, v.status, v.last_error,
+           ${STALLED.v} as stalled
     from documents d
     join lateral (
       select * from document_versions where document_id = d.id
@@ -103,6 +112,7 @@ export async function listDocuments(
       number: r.version_number,
       status: r.status,
       lastError: r.last_error,
+      stalled: r.stalled,
     },
     progress: progress.get(r.id)!,
   }));
@@ -123,10 +133,17 @@ export async function getDocument(
       number: number;
       status: VersionSummary["status"];
       last_error: string | null;
+      stalled: boolean;
     }>(sql`
-      select id, version_number as number, status, last_error
+      select id, version_number as number, status, last_error, ${STALLED.bare} as stalled
       from document_versions where document_id = ${id} order by version_number`)
-  ).map((v) => ({ id: Number(v.id), number: v.number, status: v.status, lastError: v.last_error }));
+  ).map((v) => ({
+    id: Number(v.id),
+    number: v.number,
+    status: v.status,
+    lastError: v.last_error,
+    stalled: v.stalled,
+  }));
 
   const source =
     versionNumber === undefined
