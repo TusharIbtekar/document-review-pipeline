@@ -10,6 +10,15 @@ function appWithoutStorage() {
   return { app: buildApp({ db: {} as Db, enqueue }), enqueue };
 }
 
+test("an unexpected error returns a generic 500 and never the SQL or its parameters", async () => {
+  const failing = { execute: () => Promise.reject(new Error("Failed query: select secret from documents params: doc-1")) };
+  const app = buildApp({ db: failing as unknown as Db, enqueue: vi.fn() });
+  const res = await app.inject({ method: "GET", url: "/documents" });
+  expect(res.statusCode).toBe(500);
+  expect(res.body).not.toMatch(/select|params|secret/);
+  expect(res.json()).toEqual({ error: "internal error; the details are in the API log" });
+});
+
 test("GET /health", async () => {
   const res = await appWithoutStorage().app.inject({ method: "GET", url: "/health" });
   expect(res.statusCode).toBe(200);

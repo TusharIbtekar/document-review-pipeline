@@ -1,7 +1,7 @@
 import multipart from "@fastify/multipart";
 import { DOCUMENT_TYPES, isDocumentType } from "@drp/core";
 import { createDocument, createVersion, type Db, getDocument, listDocuments, retryVersion } from "@drp/db";
-import Fastify, { type FastifyRequest } from "fastify";
+import Fastify, { type FastifyError, type FastifyRequest } from "fastify";
 import { registerReviewRoutes } from "./reviews.js";
 
 export interface Deps {
@@ -29,6 +29,13 @@ async function readUpload(req: FastifyRequest) {
 export function buildApp(deps: Deps) {
   const app = Fastify({ logger: process.env.NODE_ENV !== "test" });
   void app.register(multipart, { limits: { fileSize: 10 * 1024 * 1024, files: 1 } });
+
+  // Driver errors carry the SQL and its parameters (an upload's include the PDF), so they stay in the log.
+  app.setErrorHandler((err: FastifyError, req, reply) => {
+    if (err.statusCode !== undefined && err.statusCode < 500) return reply.send(err);
+    req.log.error(err);
+    return reply.code(500).send({ error: "internal error; the details are in the API log" });
+  });
 
   app.get("/health", () => ({ ok: true }));
 
