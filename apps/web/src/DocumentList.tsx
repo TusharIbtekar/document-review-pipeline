@@ -25,7 +25,7 @@ export function DocumentList() {
       )}
       {docs && docs.length === 0 && <p className="muted">No documents yet. Upload a PDF below.</p>}
       {docs && docs.length > 0 && (
-        <table>
+        <table className="stack">
           <thead>
             <tr>
               <th scope="col">Title</th>
@@ -41,15 +41,17 @@ export function DocumentList() {
                 <td>
                   <a href={`#/documents/${d.id}`}>{d.title}</a>
                 </td>
-                <td>{humanize(d.type)}</td>
-                <td>{d.currentVersion.number}</td>
-                <td>
+                <td data-label="Type">{humanize(d.type)}</td>
+                <td data-label="Version">{d.currentVersion.number}</td>
+                <td data-label="Status">
                   <StatusBadge status={d.currentVersion.status} />
                   {d.currentVersion.status === "failed" && d.currentVersion.lastError && (
                     <div className="error-text">{d.currentVersion.lastError}</div>
                   )}
                 </td>
-                <td className={d.progress.pending > 0 ? "progress-pending" : undefined}>{progressText(d.progress)}</td>
+                <td data-label="Review" className={d.progress.pending > 0 ? "progress-pending" : undefined}>
+                  {progressText(d.progress)}
+                </td>
               </tr>
             ))}
           </tbody>
@@ -81,7 +83,8 @@ function UploadForm() {
 
   return (
     <section className="upload">
-      <h2>Upload a document</h2>
+      <h2>Upload a new document</h2>
+      <p className="muted">A revised PDF of an existing document goes on that document's page, as a new version</p>
       <form onSubmit={(e) => void submit(e)}>
         <label>
           Type

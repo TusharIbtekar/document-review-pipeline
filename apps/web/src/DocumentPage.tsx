@@ -43,12 +43,15 @@ export function DocumentPage({ id, version }: { id: string; version: number | un
       )}
       {doc && (
         <>
-          <header>
-            <h1>{doc.title}</h1>
-            <p className="meta">
-              {humanize(doc.type)}, version {doc.currentVersion.number}{" "}
-              <StatusBadge status={doc.currentVersion.status} />
-            </p>
+          <header className="doc-header">
+            <div>
+              <h1>{doc.title}</h1>
+              <p className="meta">
+                {humanize(doc.type)}, version {doc.currentVersion.number}
+                <StatusBadge status={doc.currentVersion.status} />
+              </p>
+            </div>
+            {!readOnly && <UploadVersion documentId={doc.id} onUploaded={reload} />}
           </header>
           {readOnly ? (
             <p className="notice">
@@ -63,7 +66,6 @@ export function DocumentPage({ id, version }: { id: string; version: number | un
           )}
           <Values doc={doc} readOnly={readOnly} onReviewed={reload} />
           <Versions doc={doc} />
-          {!readOnly && <UploadVersion documentId={doc.id} onUploaded={reload} />}
         </>
       )}
     </main>
@@ -72,14 +74,20 @@ export function DocumentPage({ id, version }: { id: string; version: number | un
 
 function Summary({ items }: { items: ValueItem[] }) {
   const p = countProgress(items);
+  const breakdown = [
+    [p.approved, "approved"],
+    [p.corrected, "corrected"],
+    [p.carriedOver, "carried over"],
+  ]
+    .filter(([n]) => n !== 0)
+    .map(([n, label]) => `${n} ${label}`)
+    .join(", ");
   return (
-    <div className={p.pending > 0 ? "summary summary-pending" : "summary summary-done"} role="status">
+    <div className={p.pending > 0 ? "summary summary-pending" : "summary"} role="status">
       <p className="summary-count">
         {p.pending > 0 ? `${p.pending} of ${p.total} values need review` : `All ${p.total} values reviewed`}
       </p>
-      <p>
-        {p.approved} approved, {p.corrected} corrected, {p.carriedOver} carried over
-      </p>
+      {breakdown && <p className="summary-breakdown">{breakdown}</p>}
     </div>
   );
 }
@@ -139,7 +147,7 @@ function Values({ doc, readOnly, onReviewed }: { doc: DocumentDetail; readOnly: 
           {doc.values.versionNumber}. They can still be reviewed.
         </p>
       )}
-      <table className="values">
+      <table className="values stack">
         <thead>
           <tr>
             <th scope="col">Field</th>
@@ -162,14 +170,14 @@ function Values({ doc, readOnly, onReviewed }: { doc: DocumentDetail; readOnly: 
             ) : (
               <tr key={row.fieldKey} className="row-pending row-gap">
                 <th scope="row">{humanize(row.fieldKey)}</th>
-                <td>
+                <td data-label="Value">
                   <span className="gap-label">No value</span>
                   <span className="gap-reason">Not returned by the extraction</span>
                 </td>
-                <td>
+                <td data-label="Evidence">
                   <span className="muted">No quote</span>
                 </td>
-                <td />
+                <td data-label="Review" />
               </tr>
             ),
           )}
@@ -188,30 +196,34 @@ function ValueRow(props: { fieldKey: string; item: ValueItem; readOnly: boolean;
   return (
     <tr className={gap ? `row-${state} row-gap` : `row-${state}`}>
       <th scope="row">{humanize(fieldKey)}</th>
-      <td>
-        {gap ? (
+      <td data-label="Value">
+        {corrected !== null ? (
           <>
-            <span className="gap-label">No value</span>
-            <span className="gap-reason">{item.gapReason}</span>
+            <del className="struck">{gap ? "No value" : item.value}</del>{" "}
+            <ins className="correction">{corrected}</ins>
           </>
-        ) : corrected === null ? (
-          item.value
+        ) : gap ? (
+          <span className="gap-label">No value</span>
         ) : (
-          <span className="muted">extracted {item.value},</span>
+          item.value
         )}
-        {corrected !== null && (
-          <div>
-            corrected to <strong>{corrected}</strong>
-          </div>
-        )}
+        {gap && <span className="gap-reason">{item.gapReason}</span>}
         {previous && (
           <p className="previous">
-            v{previous.versionNumber}: {describeReview(previous.value, previous.review)}
+            v{previous.versionNumber}:{" "}
+            {previous.review?.action === "correct" ? (
+              <>
+                <del className="struck">{previous.value ?? "No value"}</del>{" "}
+                <ins className="correction">{previous.review.correctedValue}</ins>
+              </>
+            ) : (
+              describeReview(previous.value, previous.review)
+            )}
             {previous.review?.note && <span className="note">Note: {previous.review.note}</span>}
           </p>
         )}
       </td>
-      <td>
+      <td data-label="Evidence">
         {!gap && item.evidenceQuote ? (
           <blockquote className="quote">{item.evidenceQuote}</blockquote>
         ) : (
@@ -224,17 +236,31 @@ function ValueRow(props: { fieldKey: string; item: ValueItem; readOnly: boolean;
           </div>
         )}
       </td>
-      <td>
+      <td data-label="Review">
         <span className={`state state-${state}`}>{stateLabel(item, readOnly)}</span>
         {item.review?.note && <span className="note">Note: {item.review.note}</span>}
-        {!readOnly && <ReviewActions item={item} label={humanize(fieldKey)} gap={gap} onReviewed={onReviewed} />}
+        {!readOnly && (
+          <ReviewActions
+            item={item}
+            label={humanize(fieldKey)}
+            gap={gap}
+            primary={state === "pending" || state === "changed"}
+            onReviewed={onReviewed}
+          />
+        )}
       </td>
     </tr>
   );
 }
 
-function ReviewActions(props: { item: ValueItem; label: string; gap: boolean; onReviewed: () => void }) {
-  const { item, label, gap, onReviewed } = props;
+function ReviewActions(props: {
+  item: ValueItem;
+  label: string;
+  gap: boolean;
+  primary: boolean;
+  onReviewed: () => void;
+}) {
+  const { item, label, gap, primary, onReviewed } = props;
   const [correcting, setCorrecting] = useState(false);
   const [value, setValue] = useState("");
   const [note, setNote] = useState("");
@@ -288,6 +314,7 @@ function ReviewActions(props: { item: ValueItem; label: string; gap: boolean; on
         <div className="actions">
           <button
             type="button"
+            className={primary ? "primary" : undefined}
             aria-label={`${approveText} ${label}`}
             onClick={() => void send({ action: "approve" })}
             disabled={sending}
@@ -311,7 +338,7 @@ function ReviewActions(props: { item: ValueItem; label: string; gap: boolean; on
 function Versions({ doc }: { doc: DocumentDetail }) {
   const reviewable = doc.versions.findLast((v) => v.status === "extracted")?.number;
   const link = (v: Version) => {
-    if (v.number === doc.values?.versionNumber) return <span className="muted">Shown above</span>;
+    if (v.number === doc.values?.versionNumber) return <span className="muted">Showing</span>;
     if (v.status !== "extracted") return null;
     if (v.number === reviewable) return <a href={`#/documents/${doc.id}`}>Review current values</a>;
     return <a href={`#/documents/${doc.id}?version=${v.number}`}>View read-only</a>;
@@ -323,7 +350,9 @@ function Versions({ doc }: { doc: DocumentDetail }) {
       <ul className="versions">
         {doc.versions.map((v) => (
           <li key={v.id}>
-            Version {v.number} <StatusBadge status={v.status} /> {link(v)}
+            <span>Version {v.number}</span>
+            <StatusBadge status={v.status} />
+            {link(v)}
           </li>
         ))}
       </ul>
@@ -335,39 +364,41 @@ function UploadVersion({ documentId, onUploaded }: { documentId: string; onUploa
   const [error, setError] = useState<string>();
   const [sending, setSending] = useState(false);
 
-  async function submit(e: FormEvent<HTMLFormElement>) {
-    e.preventDefault();
-    const form = e.currentTarget;
+  async function upload(input: HTMLInputElement) {
+    const file = input.files?.[0];
+    if (!file) return;
+    const form = new FormData();
+    form.append("file", file);
     setSending(true);
     setError(undefined);
     try {
-      await uploadVersion(documentId, new FormData(form));
-      form.reset();
+      await uploadVersion(documentId, form);
       onUploaded();
     } catch (err) {
       setError(errorMessage(err));
     } finally {
       setSending(false);
+      input.value = "";
     }
   }
 
   return (
-    <section className="upload">
-      <h2>Upload a new version</h2>
-      <form onSubmit={(e) => void submit(e)}>
-        <label>
-          PDF
-          <input name="file" type="file" accept="application/pdf,.pdf" required />
-        </label>
-        <button type="submit" disabled={sending}>
-          {sending ? "Uploading..." : "Upload version"}
-        </button>
-      </form>
+    <div className="version-upload">
+      <label className={sending ? "button is-disabled" : "button"}>
+        {sending ? "Uploading..." : "Upload new version"}
+        <input
+          className="visually-hidden"
+          type="file"
+          accept="application/pdf,.pdf"
+          disabled={sending}
+          onChange={(e) => void upload(e.currentTarget)}
+        />
+      </label>
       {error && (
         <p className="error-text" role="alert">
           {error}
         </p>
       )}
-    </section>
+    </div>
   );
 }
