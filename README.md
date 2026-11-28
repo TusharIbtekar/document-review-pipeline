@@ -13,7 +13,7 @@ docker compose up
 
 Open http://localhost:5173. The API is on http://localhost:3000.
 
-`docker compose up` builds the image, runs migrations, seeds version 1 of the three fixture documents, and starts the API, the worker and the UI. The worker picks the seeded documents up as soon as it boots.
+`docker compose up` builds the image, runs migrations, seeds version 1 of the three fixture documents, and starts the API, the worker and the UI. The worker picks the seeded documents up as soon as it boots. The api and web services have healthchecks, and the UI starts only once the API reports healthy.
 
 **What to click first**
 
