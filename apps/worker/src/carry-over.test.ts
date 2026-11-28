@@ -15,12 +15,13 @@ const v1: Record<string, { value: string; evidenceQuote: string }> = {
   vendor_name: { value: "MERIDIAN OFFICE SUPPLIES LLC", evidenceQuote: "MERIDIAN OFFICE SUPPLIES LLC" },
   total_amount: { value: "5230.29", evidenceQuote: "Total Due: $5,230.29" },
 };
-const v2Values: Record<string, string> = {
-  invoice_number: "INV-2025-0847",
-  issue_date: "2025-09-14",
-  due_date: "2025-11-13",
-  vendor_name: "Meridian Office Supplies LLC",
-  total_amount: "6126.45",
+// v2's quotes as stored from a real run; the vendor name's case differs from v1 to exercise the value comparison.
+const v2: Record<string, { value: string; evidenceQuote: string }> = {
+  invoice_number: { value: "INV-2025-0847", evidenceQuote: "Invoice Number: INV-2025-0847" },
+  issue_date: { value: "2025-09-14", evidenceQuote: "Issue Date: 2025-09-14" },
+  due_date: { value: "2025-11-13", evidenceQuote: "Due Date: 2025-11-13" },
+  vendor_name: { value: "Meridian Office Supplies LLC", evidenceQuote: "MERIDIAN OFFICE SUPPLIES LLC" },
+  total_amount: { value: "6126.45", evidenceQuote: "Total Due: $6,126.45" },
 };
 
 test("every v1 quote is verbatim in the parsed v1 PDF", () => {
@@ -31,7 +32,7 @@ test("on the real invoice PDFs, exactly due_date and total_amount change and the
   const carried: string[] = [];
   const changed: string[] = [];
   for (const { field, type } of FIELDS.invoice) {
-    const result = compareField(type, v1[field]!, { value: v2Values[field]! }, v2Text);
+    const result = compareField(type, v1[field]!, v2[field]!, v2Text);
     (result.canCarry ? carried : changed).push(field);
     expect(result.changed).toBe(!result.canCarry);
   }

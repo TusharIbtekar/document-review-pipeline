@@ -54,7 +54,7 @@ const V1_VALUES = [
 
 const V2_VALUES = [
   val("invoice_number", "INV-2025-0847", "Invoice Number: INV-2025-0847"),
-  val("issue_date", "2025-09-14", "supersedes the version issued on 2025-09-14"),
+  val("issue_date", "2025-09-14", "Issue Date: 2025-09-14"),
   val("due_date", "2025-11-13", "Due Date: 2025-11-13"),
   val("vendor_name", "Meridian Office Supplies LLC", "MERIDIAN OFFICE SUPPLIES LLC"),
   val("total_amount", "6126.45", "Total Due: $6,126.45"),

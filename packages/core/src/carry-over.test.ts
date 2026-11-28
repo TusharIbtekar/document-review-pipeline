@@ -73,8 +73,15 @@ const LEASE_V1 = [
 const UNCHANGED = { changed: false, canCarry: true };
 const CHANGED = { changed: true, canCarry: false };
 
-function compare(type: FieldType, prevValue: string | null, quote: string | null, nextValue: string | null, text = INVOICE_V2) {
-  return compareField(type, { value: prevValue, evidenceQuote: quote }, { value: nextValue }, text);
+function compare(
+  type: FieldType,
+  prevValue: string | null,
+  quote: string | null,
+  nextValue: string | null,
+  text = INVOICE_V2,
+  nextQuote = nextValue === null ? null : quote,
+) {
+  return compareField(type, { value: prevValue, evidenceQuote: quote }, { value: nextValue, evidenceQuote: nextQuote }, text);
 }
 
 describe("compareField on invoice v1 -> v2", () => {
@@ -99,9 +106,17 @@ describe("compareField on invoice v1 -> v2", () => {
     expect(compare(type, prevValue, quote, nextValue)).toEqual(CHANGED);
   });
 
-  it("issue_date is unchanged even when v2 quotes the new sentence instead of the header line", () => {
+  it("issue_date is changed when v2 quotes the new sentence instead of the header line, even with an equal value", () => {
     expect(evidenceAppears("issued on 2025-09-14", INVOICE_V2)).toBe(true);
-    expect(compare("date", "2025-09-14", "Issue Date: 2025-09-14", "2025-09-14")).toEqual(UNCHANGED);
+    expect(compare("date", "2025-09-14", "Issue Date: 2025-09-14", "2025-09-14", INVOICE_V2, "issued on 2025-09-14")).toEqual(
+      CHANGED,
+    );
+  });
+
+  it("is unchanged when the new quote differs from the old one only in whitespace", () => {
+    expect(
+      compare("string", "INV-2025-0847", "Invoice Number: INV-2025-0847", "INV-2025-0847", INVOICE_V2, "Invoice Number:\nINV-2025-0847"),
+    ).toEqual(UNCHANGED);
   });
 
   it("is changed when the old quote is gone from the new text, even with equal values", () => {
@@ -119,7 +134,9 @@ describe("compareField with shifted text", () => {
     const leaseV2 = ["1. PARTIES. A new clause added in this revision.", LEASE_V1.replaceAll("\n", " ")].join("\n\n");
     const quote = "monthly rent of $2,350.00, due on\nthe first day";
     expect(evidenceAppears(quote, LEASE_V1)).toBe(true);
-    expect(compare("money", "2350.00", quote, "2350.00", leaseV2)).toEqual(UNCHANGED);
+    expect(compare("money", "2350.00", quote, "2350.00", leaseV2, "monthly rent of $2,350.00, due on the first day")).toEqual(
+      UNCHANGED,
+    );
   });
 });
 

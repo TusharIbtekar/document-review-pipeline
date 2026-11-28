@@ -166,9 +166,10 @@ The version-ordering rule lives in this claim, not in Redis, so it holds after a
 
 **Carry-over source.** The most recent earlier version with status `extracted`. None means everything is pending and `previous_value_id` is null.
 
-**"Unchanged".** A field is unchanged when both hold:
-1. The source version's evidence quote still appears in the new version's `parsed_text`. Compared after whitespace normalization only, no case folding. This is the same function as evidence validation. The old quote is checked against the new text, not compared to the new quote, because the LLM can pick a different span for the same field.
-2. The canonical values are equal. `string` fields are compared case-insensitively, because the model may return `MERIDIAN OFFICE SUPPLIES LLC` for one version and `Meridian Office Supplies LLC` for the next. The stored value keeps its case, and the evidence check in point 1 stays case-sensitive.
+**"Unchanged".** A field is unchanged when all three hold:
+1. The new evidence quote equals the source version's quote, after whitespace normalization only, no case folding. Equal quotes mean the model cited the same evidence. A different quote for the same value goes to pending: the old review approved that value from that quote, and re-checking a value that did not change is the safe side. In the stored real-model runs, every field that carried (35 of 35) kept its quote exactly, so this costs little.
+2. That quote still appears in the new version's `parsed_text`, checked with the same function as evidence validation (already true once the new quote has passed it).
+3. The canonical values are equal. `string` fields are compared case-insensitively, because the model may return `MERIDIAN OFFICE SUPPLIES LLC` for one version and `Meridian Office Supplies LLC` for the next. The stored value keeps its case, and the evidence check in point 1 stays case-sensitive.
 
 Anything else goes to pending.
 

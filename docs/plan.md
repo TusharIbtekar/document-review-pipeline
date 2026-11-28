@@ -202,10 +202,10 @@ Every item is a hard requirement from the brief, with how to test it.
   - A pending value returns its previous value and that value's review. This includes a gap that was reviewed in the source version and is still a gap.
   - Carry-over compares `string` values case-insensitively. The stored value keeps its case. The evidence check stays case-sensitive.
 - **Unit tests** (the "unchanged" rule in `core`)
-  - Same value and old quote still in the new text: unchanged.
+  - Same value and the same quote, still in the new text: unchanged.
   - Changed value, or old quote missing from the new text: changed.
   - Text shifted by added lines: still unchanged (invoice v2 does this).
-  - A different quote span in the new version, old quote still present, same value: unchanged (invoice v2 repeats the issue date in a new sentence).
+  - A different quote span in the new version, old quote still present, same value: changed (invoice v2 repeats the issue date in a new sentence). Changed from "unchanged" after review: equal quotes are what show the model cited the same evidence.
   - `MERIDIAN OFFICE SUPPLIES LLC` and `Meridian Office Supplies LLC` are equal for carry-over.
 - **Integration tests** (fake LLM, so they're deterministic)
   - A reviewed unchanged value gets a `carried_over` review with `source_review_id` set. A corrected value carries its correction.
