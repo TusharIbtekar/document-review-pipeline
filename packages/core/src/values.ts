@@ -70,20 +70,24 @@ function numberInParentheses(s: string): string | null {
   return groups.length === 1 ? canonicalDecimal(groups[0]![1]!, true) : null;
 }
 
-export function normalizeValue(type: FieldType, raw: string): string {
+export function parseValue(type: FieldType, raw: string): string | null {
   const s = raw.trim();
   switch (type) {
     case "string":
       return s;
     case "money":
-      return canonicalMoney(s) ?? s;
+      return canonicalMoney(s);
     case "percent":
-      return canonicalDecimal(s.replace(/[%\s]/g, ""), false) ?? s;
+      return canonicalDecimal(s.replace(/[%\s]/g, ""), false);
     case "number":
-      return canonicalDecimal(s.replace(/\s/g, ""), true) ?? numberInParentheses(s) ?? s;
+      return canonicalDecimal(s.replace(/\s/g, ""), true) ?? numberInParentheses(s);
     case "date":
-      return canonicalDate(s) ?? s;
+      return canonicalDate(s);
   }
+}
+
+export function normalizeValue(type: FieldType, raw: string): string {
+  return parseValue(type, raw) ?? raw.trim();
 }
 
 export function valuesEqual(type: FieldType, a: string, b: string): boolean {

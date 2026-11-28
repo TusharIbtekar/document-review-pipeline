@@ -36,8 +36,8 @@ export async function addReview(
   db: Db,
   valueId: number,
   input: ReviewInput,
-  normalize: (documentType: string, fieldKey: string, raw: string) => string,
-): Promise<(ReviewView & { valueId: number }) | "not_found" | "not_newest"> {
+  normalize: (documentType: string, fieldKey: string, raw: string) => { value: string } | { error: string },
+): Promise<(ReviewView & { valueId: number }) | "not_found" | "not_newest" | { error: string }> {
   return db.transaction(async (tx) => {
     const [value] = await tx.execute<{
       version_id: number;
@@ -59,8 +59,12 @@ export async function addReview(
       order by version_number desc limit 1`);
     if (Number(newest?.id) !== Number(value.version_id)) return "not_newest";
 
-    const correctedValue =
-      input.action === "correct" ? normalize(value.type, value.field_key, input.correctedValue) : null;
+    let correctedValue: string | null = null;
+    if (input.action === "correct") {
+      const parsed = normalize(value.type, value.field_key, input.correctedValue);
+      if ("error" in parsed) return parsed;
+      correctedValue = parsed.value;
+    }
     const [row] = await tx.execute<{ id: number; created_at: string }>(sql`
       insert into reviews (value_id, action, corrected_value, note, origin)
       values (${valueId}, ${input.action}, ${correctedValue}, ${input.note}, 'reviewer')

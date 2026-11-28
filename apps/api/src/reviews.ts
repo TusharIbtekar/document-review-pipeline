@@ -1,13 +1,22 @@
-import { FIELDS, isDocumentType, normalizeValue } from "@drp/core";
+import { FIELDS, type FieldType, isDocumentType, parseValue } from "@drp/core";
 import { addReview, getProgress, type ReviewInput } from "@drp/db";
 import type { FastifyInstance } from "fastify";
 import type { Deps } from "./app.js";
 
-function normalize(documentType: string, fieldKey: string, raw: string): string {
+const FORMAT: Record<Exclude<FieldType, "string">, string> = {
+  date: "a date like 2025-10-14, October 14, 2025 or 14 October 2025",
+  money: "an amount like 5230.29 or $5,230.29",
+  percent: "a percentage like 4.2 or 4.2%",
+  number: "a number like 24 or 1,200",
+};
+
+function normalize(documentType: string, fieldKey: string, raw: string): { value: string } | { error: string } {
   const field = isDocumentType(documentType)
     ? FIELDS[documentType].find((f) => f.field === fieldKey)
     : undefined;
-  return field ? normalizeValue(field.type, raw) : raw.trim();
+  if (!field || field.type === "string") return { value: raw.trim() };
+  const value = parseValue(field.type, raw);
+  return value === null ? { error: `${fieldKey} must be ${FORMAT[field.type]}` } : { value };
 }
 
 function parseReview(body: unknown): ReviewInput | string {
@@ -32,6 +41,7 @@ export function registerReviewRoutes(app: FastifyInstance, deps: Deps) {
 
     const result = await addReview(deps.db, Number(req.params.id), input, normalize);
     if (result === "not_found") return reply.code(404).send({ error: "value not found" });
+    if (typeof result === "object" && "error" in result) return reply.code(400).send(result);
     if (result === "not_newest") {
       return reply
         .code(409)

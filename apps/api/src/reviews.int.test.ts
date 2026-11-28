@@ -113,6 +113,30 @@ test("a correction needs a value, is normalized, and leaves the extracted value 
   expect(await progress(documentId)).toEqual(counts({ pending: 2, corrected: 1 }));
 });
 
+test("a correction that doesn't parse for its field type is rejected; text fields take anything", async () => {
+  const documentId = await extractedInvoice();
+  const due = await item(documentId, "due_date");
+  const total = await item(documentId, "total_amount");
+  const invoiceNumber = await item(documentId, "invoice_number");
+
+  for (const bad of ["next Tuesday", "2025-02-30", "14/10/2025"]) {
+    const res = await review(due.id, { action: "correct", correctedValue: bad });
+    expect(res.statusCode).toBe(400);
+    expect(res.json<{ error: string }>().error).toBe(
+      "due_date must be a date like 2025-10-14, October 14, 2025 or 14 October 2025",
+    );
+  }
+  const money = await review(total.id, { action: "correct", correctedValue: "five grand" });
+  expect(money.statusCode).toBe(400);
+  expect(money.json<{ error: string }>().error).toBe("total_amount must be an amount like 5230.29 or $5,230.29");
+  expect(await reviewRows(due.id)).toEqual([]);
+  expect(await reviewRows(total.id)).toEqual([]);
+
+  expect((await review(due.id, { action: "correct", correctedValue: "October 14, 2025" })).statusCode).toBe(201);
+  expect(await reviewRows(due.id)).toEqual([{ action: "correct", corrected_value: "2025-10-14" }]);
+  expect((await review(invoiceNumber.id, { action: "correct", correctedValue: "anything, really" })).statusCode).toBe(201);
+});
+
 test("a second review wins and both rows are kept", async () => {
   const documentId = await extractedInvoice();
   const { id } = await item(documentId, "invoice_number");
@@ -196,7 +220,7 @@ test("GET /documents includes progress per row, and the counts add up to total",
 
   const [approved, corrected, carried] = (await view(reviewed)).values!.items;
   await review(approved!.id, { action: "approve" });
-  await review(corrected!.id, { action: "correct", correctedValue: "x" });
+  await review(corrected!.id, { action: "correct", correctedValue: "5300.00" });
   await db.$client`
     insert into reviews (value_id, action, origin, source_review_id)
     select ${carried!.id}, 'approve', 'carried_over', id from reviews where value_id = ${approved!.id}`;

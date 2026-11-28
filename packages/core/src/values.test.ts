@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { FieldType } from "./fields.js";
-import { normalizeValue, valuesEqual } from "./values.js";
+import { normalizeValue, parseValue, valuesEqual } from "./values.js";
 
 describe("normalizeValue", () => {
   it.each<[FieldType, string, string]>([
@@ -90,5 +90,28 @@ describe("valuesEqual", () => {
     expect(valuesEqual("money", "5230.29", "5230.30")).toBe(false);
     expect(valuesEqual("date", "2025-10-14", "2025-11-13")).toBe(false);
     expect(valuesEqual("number", "Twenty-four", "twenty-four")).toBe(false);
+  });
+});
+
+describe("parseValue", () => {
+  it("returns the canonical form when the input parses for its type", () => {
+    expect(parseValue("date", "October 14, 2025")).toBe("2025-10-14");
+    expect(parseValue("money", "$5,230.29")).toBe("5230.29");
+    expect(parseValue("percent", "4.2%")).toBe("4.2");
+    expect(parseValue("number", "twenty-four (24)")).toBe("24");
+    expect(parseValue("string", "  any text  ")).toBe("any text");
+  });
+
+  it("returns null when it doesn't, where normalizeValue keeps the trimmed text", () => {
+    for (const [type, raw] of [
+      ["date", "next Tuesday"],
+      ["date", "2025-02-30"],
+      ["money", "five grand"],
+      ["percent", "about four"],
+      ["number", "a few"],
+    ] as const) {
+      expect(parseValue(type, raw)).toBeNull();
+      expect(normalizeValue(type, ` ${raw} `)).toBe(raw);
+    }
   });
 });
