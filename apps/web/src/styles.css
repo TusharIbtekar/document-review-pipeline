@@ -203,6 +203,53 @@ tbody th {
   border-color: var(--hairline);
 }
 
+.progress {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  color: var(--text-2);
+  background: rgba(36, 72, 154, 0.06);
+  border-color: rgba(36, 72, 154, 0.28);
+}
+
+.progress p {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  margin: 0;
+}
+
+.progress strong {
+  color: var(--accent);
+  font-weight: 500;
+}
+
+.live-dot {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--accent);
+}
+
+.live-dot.is-live,
+.status-extracting::before {
+  animation: live 1.6s var(--ease) infinite;
+}
+
+@keyframes live {
+  50% {
+    opacity: 0.3;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .live-dot.is-live,
+  .status-extracting::before {
+    animation: none;
+  }
+}
+
 .summary {
   display: flex;
   flex-wrap: wrap;

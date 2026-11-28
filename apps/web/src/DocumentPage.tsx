@@ -60,8 +60,8 @@ export function DocumentPage({ id, version }: { id: string; version: number | un
             </p>
           ) : (
             <>
-              {doc.values && <Summary items={doc.values.items} />}
               <VersionState key={doc.currentVersion.id} version={doc.currentVersion} onRetried={reload} />
+              {doc.values && <Summary items={doc.values.items} />}
             </>
           )}
           <Values doc={doc} readOnly={readOnly} onReviewed={reload} />
@@ -110,11 +110,17 @@ function VersionState({ version, onRetried }: { version: Version; onRetried: () 
   }
 
   if (inProgress(version.status)) {
+    const extracting = version.status === "extracting";
     return (
-      <p className="notice" role="status">
-        Version {version.number} is {version.status === "queued" ? "queued for extraction" : "being extracted"}.
-        This page updates on its own.
-      </p>
+      <div className="notice progress" role="status">
+        <span className={extracting ? "live-dot is-live" : "live-dot"} aria-hidden="true" />
+        <p>
+          <strong>
+            Version {version.number} is {extracting ? "being extracted" : "queued for extraction"}
+          </strong>
+          <span>This page updates on its own</span>
+        </p>
+      </div>
     );
   }
   if (version.status !== "failed") return null;
