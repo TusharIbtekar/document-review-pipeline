@@ -1,3 +1,4 @@
+import { type JobOptions, jobOptions, reclaimJobOptions } from "@drp/core";
 import {
   type Claim,
   claimVersion,
@@ -132,8 +133,10 @@ async function runClaim(deps: ProcessDeps, claim: Claim): Promise<Outcome> {
   }
 }
 
-export async function sweep(db: Db, enqueue: (versionId: number) => Promise<unknown>) {
-  const result = await sweepStranded(db);
-  await Promise.all(result.stranded.map((id) => enqueue(id)));
-  return result;
+export async function sweep(db: Db, add: (versionId: number, options: JobOptions) => Promise<unknown>) {
+  const { failed, stranded } = await sweepStranded(db);
+  await Promise.all(
+    stranded.map((v) => add(v.id, v.expired ? reclaimJobOptions(v.id, v.attempts) : jobOptions(v.id))),
+  );
+  return { failed, stranded: stranded.map((v) => v.id) };
 }

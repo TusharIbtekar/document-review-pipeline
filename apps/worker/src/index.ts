@@ -1,11 +1,11 @@
-import { type ExtractJob, jobOptions, QUEUE_NAME } from "@drp/core";
+import { type ExtractJob, type JobOptions, jobOptions, QUEUE_NAME } from "@drp/core";
 import { connect } from "@drp/db";
 import { Queue, Worker } from "bullmq";
 import { Redis } from "ioredis";
 import { chooseExtractor } from "./extract.js";
 import { processVersion, sweep } from "./process.js";
 
-const SWEEP_MS = 30_000;
+const SWEEP_MS = 10_000;
 // compose gives the worker 30s (stop_grace_period) before SIGKILL; hand back what's still running before then.
 const SHUTDOWN_DEADLINE_MS = 25_000;
 const shutdown = new AbortController();
@@ -26,11 +26,12 @@ worker.on("failed", (job, err) => console.error(`version ${job?.data.versionId}:
 const producer = new Redis(redisUrl, { enableOfflineQueue: false, maxRetriesPerRequest: 1 });
 producer.on("error", () => {});
 const queue = new Queue<ExtractJob>(QUEUE_NAME, { connection: producer });
-const enqueue = (id: number) => queue.add("extract", { versionId: id }, jobOptions(id));
+const add = (id: number, options: JobOptions) => queue.add("extract", { versionId: id }, options);
+const enqueue = (id: number) => add(id, jobOptions(id));
 
 async function runSweep() {
   try {
-    const { failed, stranded } = await sweep(db, enqueue);
+    const { failed, stranded } = await sweep(db, add);
     for (const id of failed) console.log(`version ${id}: failed, too many attempts`);
     if (stranded.length > 0) console.log(`sweep: enqueued versions ${stranded.join(", ")}`);
   } catch (err) {

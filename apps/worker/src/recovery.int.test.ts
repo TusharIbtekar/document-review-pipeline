@@ -1,5 +1,5 @@
-import { type ExtractJob, FIELDS, jobOptions } from "@drp/core";
-import { connect, createDocument, type Db, getDocument, LEASE_SECONDS, retryVersion } from "@drp/db";
+import { type ExtractJob, FIELDS, type JobOptions, jobOptions } from "@drp/core";
+import { claimVersion, connect, createDocument, type Db, getDocument, LEASE_SECONDS, retryVersion } from "@drp/db";
 import { prepareTestDatabase, resetTestDatabase } from "@drp/db/testing";
 import { Queue, Worker } from "bullmq";
 import { Redis } from "ioredis";
@@ -98,7 +98,7 @@ test("the sweep re-enqueues a queued version with no job and an extracting one w
   const name = `extraction-test-${randomUUID()}`;
   const connection = new Redis(REDIS_URL);
   const queue = new Queue<ExtractJob>(name, { connection });
-  const enqueue = (id: number) => queue.add("extract", { versionId: id }, jobOptions(id));
+  const add = (id: number, options: JobOptions) => queue.add("extract", { versionId: id }, options);
   try {
     const queued = (await newVersion()).versionId;
     const crashed = (await newVersion()).versionId;
@@ -107,9 +107,9 @@ test("the sweep re-enqueues a queued version with no job and an extracting one w
     await db.$client`update document_versions set status = 'extracting', attempts = 3 where id = ${crashedThrice}`;
     for (const id of [crashed, crashedThrice]) await expireLease(id);
 
-    expect(await sweep(db, enqueue)).toEqual({ failed: [crashedThrice], stranded: [queued, crashed] });
+    expect(await sweep(db, add)).toEqual({ failed: [crashedThrice], stranded: [queued, crashed] });
     const jobs = await queue.getJobs(["waiting"]);
-    expect(jobs.map((j) => j.id).sort()).toEqual([`version-${crashed}`, `version-${queued}`].sort());
+    expect(jobs.map((j) => j.id).sort()).toEqual([`version-${crashed}-reclaim-1`, `version-${queued}`].sort());
   } finally {
     await queue.obliterate({ force: true });
     await queue.close();
@@ -160,4 +160,33 @@ test("a shutdown mid-extraction hands the version back: queued, attempt refunded
 
   expect(await processVersion({ db, extract: fakeExtractor(0) }, versionId)).toBe("extracted");
   expect(await attempts()).toBe(1);
+});
+
+test("a dead worker's job doesn't block the reclaim: a separate id per dead attempt, deduplicated", async () => {
+  const name = `extraction-test-${randomUUID()}`;
+  const connection = new Redis(REDIS_URL);
+  const queue = new Queue<ExtractJob>(name, { connection });
+  const add = (id: number, options: JobOptions) => queue.add("extract", { versionId: id }, options);
+  const ids = async () => (await queue.getJobs(["waiting"])).map((j) => j.id).sort();
+  try {
+    const { versionId } = await newVersion();
+    await claimVersion(db, versionId);
+    await queue.add("extract", { versionId }, jobOptions(versionId));
+    await expireLease(versionId);
+
+    await sweep(db, add);
+    await sweep(db, add);
+    expect(await ids()).toEqual([`version-${versionId}`, `version-${versionId}-reclaim-1`].sort());
+
+    await claimVersion(db, versionId);
+    await expireLease(versionId);
+    await sweep(db, add);
+    expect(await ids()).toEqual(
+      [`version-${versionId}`, `version-${versionId}-reclaim-1`, `version-${versionId}-reclaim-2`].sort(),
+    );
+  } finally {
+    await queue.obliterate({ force: true });
+    await queue.close();
+    connection.disconnect();
+  }
 });

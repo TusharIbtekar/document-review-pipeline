@@ -95,7 +95,24 @@ test("the sweep finds queued versions and extracting ones with an expired lease,
   await claimVersion(db, live);
   await db.execute(sql`update document_versions set status = 'extracted' where id = ${done}`);
 
-  expect(await sweepStranded(db)).toEqual({ failed: [], stranded: [queued, expired] });
+  expect(await sweepStranded(db)).toEqual({
+    failed: [],
+    stranded: [
+      { id: queued, attempts: 0, expired: false },
+      { id: expired, attempts: 1, expired: true },
+    ],
+  });
+});
+
+test("the sweep skips a queued version blocked behind an earlier one of the same document", async () => {
+  const { documentId, versionId: v1 } = await newVersion();
+  await claimVersion(db, v1);
+  await db.execute(sql`
+    insert into document_versions (document_id, version_number, pdf_bytes) values (${documentId}, 2, ${pdf})`);
+
+  expect((await sweepStranded(db)).stranded).toEqual([]);
+  await expireLease(v1);
+  expect((await sweepStranded(db)).stranded).toEqual([{ id: v1, attempts: 1, expired: true }]);
 });
 
 test("retry: only a failed version that is the newest of its document, and it resets attempts", async () => {

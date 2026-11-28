@@ -27,6 +27,7 @@ export {
   nextQueuedVersion,
   recordRun,
   releaseVersion,
+  type Stranded,
   retryVersion,
   sweepStranded,
   type ValueInput,

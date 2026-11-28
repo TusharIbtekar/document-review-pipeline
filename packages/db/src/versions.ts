@@ -195,7 +195,13 @@ export async function recordRun(
     values (${run.versionId}, ${run.attempt}, ${run.prompt}, ${run.rawResponse}, ${run.error})`);
 }
 
-export async function sweepStranded(db: Db): Promise<{ failed: number[]; stranded: number[] }> {
+export interface Stranded {
+  id: number;
+  attempts: number;
+  expired: boolean;
+}
+
+export async function sweepStranded(db: Db): Promise<{ failed: number[]; stranded: Stranded[] }> {
   const failed = await db.execute<{ id: number }>(sql`
     update document_versions
     set status = 'failed',
@@ -203,11 +209,21 @@ export async function sweepStranded(db: Db): Promise<{ failed: number[]; strande
         lease_expires_at = null
     where status = 'extracting' and lease_expires_at < now() and attempts >= ${MAX_ATTEMPTS}
     returning id`);
-  const stranded = await db.execute<{ id: number }>(sql`
-    select id from document_versions
-    where status = 'queued' or (status = 'extracting' and lease_expires_at < now())
-    order by id`);
-  return { failed: failed.map((r) => Number(r.id)), stranded: stranded.map((r) => Number(r.id)) };
+  // A queued version behind a busy earlier one is skipped: it is enqueued when that one settles.
+  const stranded = await db.execute<{ id: number; attempts: number; expired: boolean }>(sql`
+    select v.id, v.attempts, v.status = 'extracting' as expired
+    from document_versions v
+    where (v.status = 'extracting' and v.lease_expires_at < now())
+       or (v.status = 'queued' and not exists (
+             select 1 from document_versions e
+             where e.document_id = v.document_id
+               and e.version_number < v.version_number
+               and e.status in ('queued', 'extracting')))
+    order by v.id`);
+  return {
+    failed: failed.map((r) => Number(r.id)),
+    stranded: stranded.map((r) => ({ id: Number(r.id), attempts: r.attempts, expired: r.expired })),
+  };
 }
 
 export async function retryVersion(
