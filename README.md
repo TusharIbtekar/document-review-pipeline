@@ -24,7 +24,7 @@ Open http://localhost:5173. The API is on http://localhost:3000.
 
 **Older versions** stay viewable after a new one exists. On the document page, the Versions list has a "View read-only" link for each older version (`#/documents/<id>?version=N`). It shows that version's values, quotes and reviews as they were, with no review actions. The API equivalent is `GET /documents/<id>?version=N`.
 
-**Without an API key** the documents end up `failed` with "ANTHROPIC_API_KEY is not set". Add the key, run `docker compose up -d` so the worker sees it, and press Retry. `FAKE_LLM=1 FAKE_LLM_DELAY_MS=30000 docker compose up` swaps the model for a slow fake that never calls the API; it exists to exercise the restart and flush behaviour, not to demo carry-over.
+**Without an API key** the documents end up `failed` with "ANTHROPIC_API_KEY is not set". Add the key, run `docker compose up -d` so the worker sees it, and press Retry. `FAKE_LLM=1 FAKE_LLM_DELAY_MS=30000 docker compose up` runs the real pipeline (PDF parsing, evidence checks, normalization, run log) with a slow label-matching stand-in for the model that never calls the API: each field's value is taken from the first line naming its label, such as `Due Date: 2025-10-14`. On the invoice, vendor name and total come out as gaps under it, because no line says "vendor name" or "total amount".
 
 **Tests**
 
@@ -54,7 +54,7 @@ curl -s localhost:3000/documents/<documentId>
 | Worker killed | `docker compose kill worker`, then `FAKE_LLM=1 FAKE_LLM_DELAY_MS=30000 docker compose up -d worker` | Stalled after the 30-second lease, claimed again by the next sweep (within 10 seconds), then the 30-second fake run |
 | Redis flushed | `docker compose exec redis redis-cli FLUSHALL`, then `docker compose restart` | Like a worker restart: handed back, claimed again within a second of the restart, and every existing value and review is still there |
 | New version mid-extraction | `curl -s -F file=@fixtures/documents/invoice-001.v2.pdf localhost:3000/documents/<documentId>/versions` | 201 and `queued`; it starts as soon as the earlier version settles |
-| Extraction error | `FAKE_LLM=1 FAKE_LLM_FAIL=1 docker compose up -d worker`, then upload | `failed` with "fake LLM failure"; after `FAKE_LLM=1 docker compose up -d worker`, `curl -X POST localhost:3000/versions/<versionId>/retry` (or the Retry button) brings it to `extracted` |
+| Extraction error | `FAKE_LLM=1 FAKE_LLM_FAIL=1 docker compose up -d worker`, then upload | `failed` with "LLM extraction failed: fake model failure"; after `FAKE_LLM=1 docker compose up -d worker`, `curl -X POST localhost:3000/versions/<versionId>/retry` (or the Retry button) brings it to `extracted` |
 
 `docker compose up -d` without `FAKE_LLM` puts the real extractor back.
 
@@ -224,7 +224,7 @@ I built this with Claude Code (Claude Opus 5.5 for most of the build, Claude Fab
 
 - **No browser tests.** The UI's display logic is unit-tested; the components are not. Next: a few Playwright flows (review, upload v2, retry).
 - **No auth, no pagination, no deploy.**
-- **`FAKE_LLM` skips PDF parsing and evidence validation.** Its values carry the placeholder quote `fake`, which is never checked against any text, and carry-over always reports "changed" under it. It exists only to exercise the recovery paths; every claim about evidence in this README is about the real extractor.
+- **`FAKE_LLM` mode stands in for the model with label matching.** It runs the real pipeline, but the stand-in only finds fields whose label appears in the text, so on the invoice vendor name and total come out as gaps. It is for exercising the pipeline and the recovery paths without a key, not for judging extraction quality.
 - **A killed worker's extraction is retried, not resumed:** it starts over (a second model call) once its 30-second lease expires and the next sweep picks it up, about 30 to 40 seconds after the kill. A clean stop or restart hands it back at once.
 - **Values are shown in canonical form** (`5230.29`, `2025-10-14`), without currency or locale formatting.
 

@@ -1,6 +1,7 @@
 import { type DocumentType, FIELDS, normalizeWhitespace } from "@drp/core";
 import type { Claim, ValueInput } from "@drp/db";
 import { setTimeout as sleep } from "node:timers/promises";
+import { cannedModel } from "./canned-model.js";
 import { anthropicCaller, buildRequest, type CallModel, readAnswer } from "./llm.js";
 import { parsePdf } from "./pdf.js";
 import { buildValues } from "./values.js";
@@ -47,6 +48,7 @@ export function realExtractor(callModel: CallModel): Extractor {
   };
 }
 
+// Test double for the recovery and save tests: skips the whole pipeline, so dummy PDF bytes are enough.
 export function fakeExtractor(delayMs: number, opts: { fail?: boolean } = {}): Extractor {
   return async (claim, signal) => {
     await sleep(delayMs, undefined, { signal });
@@ -65,9 +67,18 @@ export function fakeExtractor(delayMs: number, opts: { fail?: boolean } = {}): E
   };
 }
 
+function fakeDelayMs(raw: string | undefined): number {
+  if (raw === undefined || raw === "") return 1000;
+  const ms = Number(raw);
+  if (!Number.isFinite(ms) || ms < 0) {
+    throw new Error(`FAKE_LLM_DELAY_MS must be a non-negative number of milliseconds, got ${JSON.stringify(raw)}`);
+  }
+  return ms;
+}
+
 export function chooseExtractor(env: NodeJS.ProcessEnv): Extractor {
   if (env.FAKE_LLM === "1") {
-    return fakeExtractor(Number(env.FAKE_LLM_DELAY_MS ?? 1000), { fail: env.FAKE_LLM_FAIL === "1" });
+    return realExtractor(cannedModel(fakeDelayMs(env.FAKE_LLM_DELAY_MS), { fail: env.FAKE_LLM_FAIL === "1" }));
   }
   const apiKey = env.ANTHROPIC_API_KEY;
   if (!apiKey) return () => Promise.reject(new ExtractionError("ANTHROPIC_API_KEY is not set"));
