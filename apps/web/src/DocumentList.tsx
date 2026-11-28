@@ -1,7 +1,7 @@
 import { DOCUMENT_TYPES } from "@drp/core";
 import { type FormEvent, useState } from "react";
 import { type DocumentSummary, errorMessage, type Progress, uploadDocument, usePolled, type Version } from "./api";
-import { humanize, progressText, shouldPoll, statusLabel } from "./logic";
+import { humanize, needsAttention, progressText, shouldPoll, statusLabel } from "./logic";
 
 const busy = (docs: (DocumentSummary & { progress: Progress })[]) => shouldPoll(docs.map((d) => d.currentVersion));
 
@@ -13,6 +13,9 @@ export function StatusBadge({ version }: { version: Pick<Version, "status" | "st
 
 export function DocumentList() {
   const { data: docs, error, reload } = usePolled("/documents", busy);
+  const [onlyAttention, setOnlyAttention] = useState(false);
+  const attention = docs?.filter(needsAttention) ?? [];
+  const shown = onlyAttention ? attention : docs;
 
   return (
     <main>
@@ -27,6 +30,13 @@ export function DocumentList() {
       )}
       {docs && docs.length === 0 && <p className="muted">No documents yet. Upload a PDF below.</p>}
       {docs && docs.length > 0 && (
+        <label className="filter">
+          <input type="checkbox" checked={onlyAttention} onChange={(e) => setOnlyAttention(e.currentTarget.checked)} />
+          Only documents that need attention ({attention.length})
+        </label>
+      )}
+      {shown && shown.length === 0 && onlyAttention && <p className="muted">Nothing needs attention</p>}
+      {shown && shown.length > 0 && (
         <table className="stack">
           <thead>
             <tr>
@@ -38,7 +48,7 @@ export function DocumentList() {
             </tr>
           </thead>
           <tbody>
-            {docs.map((d) => (
+            {shown.map((d) => (
               <tr key={d.id} className={d.currentVersion.status === "failed" ? "row-failed" : undefined}>
                 <td>
                   <a href={`#/documents/${d.id}`}>{d.title}</a>

@@ -70,6 +70,16 @@ h1 + table {
   margin-top: 16px;
 }
 
+.filter {
+  display: flex;
+  width: fit-content;
+  align-items: center;
+  gap: 8px;
+  margin: 16px 0 12px;
+  color: var(--text-2);
+  font-size: 14px;
+}
+
 .meta {
   display: flex;
   flex-wrap: wrap;

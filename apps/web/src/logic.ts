@@ -38,6 +38,11 @@ export const inProgress = (status: Status) => status === "queued" || status === 
 
 export const statusLabel = (v: { status: Status; stalled: boolean }) => (v.stalled ? "Stalled" : humanize(v.status));
 
+export const needsAttention = (d: {
+  currentVersion: { status: Status; stalled: boolean };
+  progress: Pick<Progress, "pending">;
+}) => d.currentVersion.status === "failed" || d.currentVersion.stalled || d.progress.pending > 0;
+
 export const shouldPoll = (versions: { status: Status }[]) => versions.some((v) => inProgress(v.status));
 
 // Idle pages still poll slowly, so an upload made elsewhere (another tab, curl) shows up.

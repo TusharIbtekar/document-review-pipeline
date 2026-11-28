@@ -5,6 +5,7 @@ import {
   describeReview,
   displayState,
   humanize,
+  needsAttention,
   parseRoute,
   prettyJson,
   pollDelay,
@@ -252,6 +253,26 @@ describe("progressText", () => {
     [{ total: 5, pending: 0, carriedOver: 5 }, "All 5 reviewed, 5 carried over"],
   ])("%j -> %s", (p, text) => {
     expect(progressText(p)).toBe(text);
+  });
+});
+
+describe("needsAttention", () => {
+  const doc = (status: "queued" | "extracting" | "extracted" | "failed", stalled: boolean, pending: number) => ({
+    currentVersion: { status, stalled },
+    progress: { pending },
+  });
+
+  it("flags a failed or stalled version and pending reviews", () => {
+    expect(needsAttention(doc("failed", false, 0))).toBe(true);
+    expect(needsAttention(doc("extracting", true, 0))).toBe(true);
+    expect(needsAttention(doc("extracted", false, 2))).toBe(true);
+    expect(needsAttention(doc("queued", false, 1))).toBe(true);
+  });
+
+  it("leaves out documents that are fully reviewed or still running normally", () => {
+    expect(needsAttention(doc("extracted", false, 0))).toBe(false);
+    expect(needsAttention(doc("extracting", false, 0))).toBe(false);
+    expect(needsAttention(doc("queued", false, 0))).toBe(false);
   });
 });
 
