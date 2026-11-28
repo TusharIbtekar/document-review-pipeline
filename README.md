@@ -57,7 +57,7 @@ curl -s localhost:3000/documents/<documentId>
 | Worker killed | `docker compose kill worker`, then `FAKE_LLM=1 FAKE_LLM_DELAY_MS=30000 docker compose up -d worker` | Stalled after the 30s lease, claimed again by the next sweep (within 10s), then the 30s fake run |
 | Redis flushed | `docker compose exec redis redis-cli FLUSHALL`, then `docker compose restart` | Like a restart, and every existing value and review is still there |
 | New version mid-extraction | `curl -s -F file=@fixtures/documents/invoice-001.v2.pdf localhost:3000/documents/<documentId>/versions` | 201 and `queued`; it starts as soon as the earlier version settles |
-| Extraction error | `FAKE_LLM=1 FAKE_LLM_FAIL=1 docker compose up -d worker`, then upload | `failed` with "LLM extraction failed: fake model failure". Then `FAKE_LLM=1 docker compose up -d worker` and `curl -X POST localhost:3000/versions/<versionId>/retry` (or Retry) brings it to `extracted` |
+| Extraction error | `FAKE_LLM=1 FAKE_LLM_FAIL=1 docker compose up -d worker`, then upload | `failed` with "LLM extraction failed: fake model failure (FAKE_LLM_FAIL=1)". Then `FAKE_LLM=1 docker compose up -d worker` and `curl -X POST localhost:3000/versions/<versionId>/retry` (or Retry) brings it to `extracted` |
 
 `docker compose up -d` without `FAKE_LLM` puts the real extractor back.
 
