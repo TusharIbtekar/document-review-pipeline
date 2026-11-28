@@ -22,6 +22,9 @@ export const statusLabel = (v: { status: Status; stalled: boolean }) => (v.stall
 
 export const shouldPoll = (versions: { status: Status }[]) => versions.some((v) => inProgress(v.status));
 
+// Idle pages still poll slowly, so an upload made elsewhere (another tab, curl) shows up.
+export const pollDelay = (busy: boolean) => (busy ? 2_000 : 15_000);
+
 // A missing `item` is a field the extraction never returned; it is shown as a gap, not dropped.
 export function valueRows(type: string, items: ValueItem[]) {
   const expected = isDocumentType(type) ? FIELDS[type].map((f) => f.field) : [];

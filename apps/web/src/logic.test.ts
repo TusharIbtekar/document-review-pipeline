@@ -6,6 +6,7 @@ import {
   displayState,
   humanize,
   parseRoute,
+  pollDelay,
   previousShown,
   progressText,
   shouldPoll,
@@ -256,5 +257,12 @@ describe("statusLabel", () => {
     expect(statusLabel({ status: "extracting", stalled: false })).toBe("Extracting");
     expect(statusLabel({ status: "queued", stalled: false })).toBe("Queued");
     expect(statusLabel({ status: "failed", stalled: false })).toBe("Failed");
+  });
+});
+
+describe("pollDelay", () => {
+  it("polls fast while something is in progress and slowly when idle, never stopping", () => {
+    expect(pollDelay(true)).toBe(2_000);
+    expect(pollDelay(false)).toBe(15_000);
   });
 });

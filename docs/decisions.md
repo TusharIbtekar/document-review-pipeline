@@ -191,7 +191,7 @@ Anything else goes to pending.
 
 ## 9. UI
 
-**Refresh.** Poll every ~2s while any document is `queued` or `extracting`; stop when all settle. Extraction takes seconds and there is one reviewer, so push (SSE) buys little.
+**Refresh.** Poll every ~2s while anything shown is `queued` or `extracting`, and every 15s otherwise, plus a refetch when the tab regains focus; a hidden tab doesn't poll. The idle poll exists because QA found that a page which stopped polling never noticed an upload made elsewhere (another tab, or the README's curl commands). Extraction takes seconds and there is one reviewer, so push (SSE) buys little.
 
 **Scope.** Beyond the brief's list: upload forms for a new document and a new version, a Retry button on a `failed` version, and a read-only link to each older version (its values, quotes and reviews, with no review actions). Cut: highlighting the quote within the full document text.
 

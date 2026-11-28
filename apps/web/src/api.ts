@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { pollDelay } from "./logic";
 
 export type Status = "queued" | "extracting" | "extracted" | "failed";
 
@@ -57,7 +58,6 @@ export interface DocumentDetail extends DocumentSummary {
   values: { versionNumber: number; items: ValueItem[] } | null;
 }
 
-const POLL_MS = 2000;
 
 function errorText(body: unknown): string | undefined {
   if (typeof body !== "object" || body === null) return undefined;
@@ -101,26 +101,41 @@ export function usePolled<T>(path: string, busy: (data: T) => boolean) {
 
   useEffect(() => {
     let alive = true;
-    let polling = false;
+    let busyNow = false;
+    let loading = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
     const load = async () => {
+      if (loading) return;
+      loading = true;
+      clearTimeout(timer);
       try {
         const next = await request<T>(path);
         if (!alive) return;
         setData(next);
         setError(undefined);
-        polling = busy(next);
+        busyNow = busy(next);
       } catch (e) {
         if (!alive) return;
         setError(errorMessage(e));
+      } finally {
+        loading = false;
       }
-      // A failed request leaves `polling` as it was, so an API restart mid-extraction doesn't stop updates.
-      if (polling) timer = setTimeout(() => void load(), POLL_MS);
+      // A failed request keeps the last busy state, so an API restart mid-extraction keeps the fast pace.
+      timer = setTimeout(() => {
+        if (document.visibilityState === "visible") void load();
+      }, pollDelay(busyNow));
     };
+    const onReturn = () => {
+      if (document.visibilityState === "visible") void load();
+    };
+    document.addEventListener("visibilitychange", onReturn);
+    window.addEventListener("focus", onReturn);
     void load();
     return () => {
       alive = false;
       clearTimeout(timer);
+      document.removeEventListener("visibilitychange", onReturn);
+      window.removeEventListener("focus", onReturn);
     };
   }, [path, busy, tick]);
 
