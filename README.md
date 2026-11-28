@@ -88,7 +88,7 @@ documents ──< document_versions ──< extracted_values ──< reviews
 | Table | What it holds | Why |
 | --- | --- | --- |
 | `documents` | id, type, title | The stable identity across versions. Its row is also the lock that serializes carry-over and reviews. |
-| `document_versions` | PDF bytes, parsed text, status, attempts, lease, claim token | One row per upload, never overwritten, so old versions stay queryable. Status lives here, not in Redis. The parsed text is stored, so version N's evidence is always checked against version N's text. |
+| `document_versions` | PDF bytes, parsed text, status, attempts, lease, claim token | One row per upload, never overwritten, so old versions stay queryable. Status lives here, not in Redis. The parsed text is stored, so version N's evidence is always checked against version N's text. A partial index on in-flight rows (`queued`, `extracting`) serves the sweep. |
 | `extracted_values` | one row per expected field: value or gap reason, evidence quote, `previous_value_id`, `changed` | `unique (version_id, field_key)` makes duplicate values impossible. A CHECK requires each row to be either a value with evidence or a gap with a reason. |
 | `reviews` | approve or correct, corrected value, note, origin (`reviewer` or `carried_over`), `source_review_id` | Append-only. The current review is the one with the highest `id`: ids are assigned under the document lock, so they follow the order reviews were saved, while `created_at` (a transaction's start time) can disagree when two reviews race. A carried-over review is a new row on the new value that points at the review it was copied from. |
 | `extraction_runs` | prompt, raw response, error per attempt | Append-only debugging log, including runs whose result was thrown away because another worker took over. |
@@ -232,7 +232,7 @@ I built this with Claude Code (Claude Opus 5.5 for most of the build, Claude Fab
 
 - **PDFs move to object storage** (S3 or similar), with a key column; Postgres keeps metadata and parsed text.
 - **The list endpoint gets pagination.** Progress is currently computed for every document on each request; at that size it becomes a paginated query or a per-version summary kept up to date in the review transaction.
-- **Partial indexes** on `document_versions (status)` for the sweeper and the claim; `extraction_runs` gets a retention policy.
+- **`extraction_runs` gets a retention policy.**
 - **The reviews index becomes `(value_id, id)`.** It is `(value_id, created_at, id)` today, from before the current review was picked by id alone.
 - **More workers.** The claim and fence already make concurrent workers safe; the limit becomes the Anthropic rate limit, so add a BullMQ rate limiter and back off on 429s. Bulk re-extractions go through the Message Batches API at half the cost. The system prompt and tool schema are a stable prefix worth caching.
 - **The UI** moves from polling to SSE or conditional requests once many reviewers watch many documents at once.

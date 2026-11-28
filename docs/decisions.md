@@ -73,6 +73,8 @@ The document row is also the lock that serializes carry-over and reviews (sectio
 
 Status lives here, not in Redis, so it survives `FLUSHALL`.
 
+A partial index, `document_versions_in_flight_idx (status, lease_expires_at) WHERE status IN ('queued', 'extracting')`, serves the sweep and the next-version lookup (migration `0001`). It holds only in-flight rows, so it stays small however many versions accumulate. The claim doesn't need it: it finds its row by primary key, and its earlier-version check uses the `(document_id, version_number)` unique index.
+
 ### extraction_runs (append-only)
 
 | Column       | Notes |

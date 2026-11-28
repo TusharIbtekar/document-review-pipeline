@@ -54,6 +54,10 @@ export const documentVersions = pgTable(
       sql`${t.status} in ('queued', 'extracting', 'extracted', 'failed')`,
     ),
     check("document_versions_version_number_check", sql`${t.version_number} >= 1`),
+    // Only in-flight rows: what the sweep and the next-version lookup read, and small however many versions exist.
+    index("document_versions_in_flight_idx")
+      .on(t.status, t.lease_expires_at)
+      .where(sql`${t.status} in ('queued', 'extracting')`),
   ],
 );
 

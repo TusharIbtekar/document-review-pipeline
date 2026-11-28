@@ -76,3 +76,9 @@ test("status outside the four states is rejected", async () => {
     await pgError(sql`update document_versions set status = 'done' where id = 1`),
   ).toMatchObject({ code: "23514", constraint: "document_versions_status_check" });
 });
+
+test("in-flight versions have a partial index for the sweep", async () => {
+  const [index] = await db.execute<{ indexdef: string }>(sql`
+    select indexdef from pg_indexes where indexname = 'document_versions_in_flight_idx'`);
+  expect(index?.indexdef).toMatch(/\(status, lease_expires_at\) WHERE \(?status = ANY/);
+});

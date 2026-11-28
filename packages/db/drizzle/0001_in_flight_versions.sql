@@ -1,0 +1,1 @@
+CREATE INDEX "document_versions_in_flight_idx" ON "document_versions" USING btree ("status","lease_expires_at") WHERE "document_versions"."status" in ('queued', 'extracting');
