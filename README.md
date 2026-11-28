@@ -155,7 +155,7 @@ I built this with Claude Code (Claude Opus 5.5 for most of the build, Claude Fab
 - **No browser tests.** The UI's display logic is unit-tested; the components are not. Next: a few Playwright flows (review, upload v2, retry).
 - **No quote highlighting** inside the full document text.
 - **No auth, no pagination, no deploy.**
-- **`FAKE_LLM` leaves the parsed text empty**, so carry-over always reports "changed" under it. It is only meant for recovery tests.
+- **`FAKE_LLM` skips PDF parsing and evidence validation.** Its values carry the placeholder quote `fake`, which is never checked against any text, and carry-over always reports "changed" under it. It exists only to exercise the recovery paths; every claim about evidence in this README is about the real extractor.
 - **A version whose worker dies is retried, not resumed.** Once its 60-second lease expires the UI shows it as stalled, and the sweeper hands it to the next running worker, which starts the extraction over. Next: release claims on a clean shutdown, so a restart picks them up at once instead of after the lease.
 - **Values are shown in canonical form** (`5230.29`, `2025-10-14`), without currency or locale formatting.
 

@@ -55,7 +55,7 @@ Every item is a hard requirement from the brief, with how to test it.
 - **E6** `FLUSHALL` plus a restart loses no value, review or status, and mid-flight documents finish or are retryable. Test: flush mid-extraction, restart the stack.
 - **E7** Every value carries an evidence quote, and a quote that isn't in that version's parsed text becomes a gap (null value, reason). Test: a fake LLM returns an invented quote.
 - **E8** A field the LLM can't find is a gap with a reason. Test: `median_household_income` on the market report, which isn't in the PDF.
-- **E9** Version N's evidence and review view use N's text after N+1 exists. Test: after v2, v1 still returns v1's quotes and text.
+- **E9** Version N's evidence and review view use N's text after N+1 exists. Test: after v2, v1 still returns v1's values, quotes and reviews, each quote checked against v1's stored text (the API returns values, not the text itself).
 - **E10** The prompt and raw response are stored per extraction. Test: one `extraction_runs` row per LLM call.
 
 ### Re-extraction
