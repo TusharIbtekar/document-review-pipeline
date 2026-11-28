@@ -51,7 +51,7 @@ curl -s localhost:3000/documents/<documentId>
 | Case | While the version is `extracting` | Expect |
 | --- | --- | --- |
 | Worker restarted | `docker compose restart worker` | The restart takes about 25 seconds while the worker hands the version back; it is claimed again a second later and `extracted` 30 seconds after that |
-| Worker killed | `docker compose kill worker`, then `FAKE_LLM=1 FAKE_LLM_DELAY_MS=30000 docker compose up -d worker` | Stalled after the 30-second lease, claimed again around 60 seconds (BullMQ's own stall check frees the dead job), then the 30-second fake run |
+| Worker killed | `docker compose kill worker`, then `FAKE_LLM=1 FAKE_LLM_DELAY_MS=30000 docker compose up -d worker` | Stalled after the 30-second lease, claimed again by the next sweep (within 10 seconds), then the 30-second fake run |
 | Redis flushed | `docker compose exec redis redis-cli FLUSHALL`, then `docker compose restart` | Like a worker restart: handed back, claimed again within a second of the restart, and every existing value and review is still there |
 | New version mid-extraction | `curl -s -F file=@fixtures/documents/invoice-001.v2.pdf localhost:3000/documents/<documentId>/versions` | 201 and `queued`; it starts as soon as the earlier version settles |
 | Extraction error | `FAKE_LLM=1 FAKE_LLM_FAIL=1 docker compose up -d worker`, then upload | `failed` with "fake LLM failure"; after `FAKE_LLM=1 docker compose up -d worker`, `curl -X POST localhost:3000/versions/<versionId>/retry` (or the Retry button) brings it to `extracted` |
@@ -123,7 +123,7 @@ flowchart TB
     subgraph background["worker: background"]
         direction LR
         hb["Heartbeat<br/>extends the lease<br/>every 10s"]
-        sw["Sweeper<br/>re-enqueues stranded<br/>versions every 30s"]
+        sw["Sweeper<br/>re-enqueues stranded<br/>versions every 10s"]
     end
 
     worker -- "extract fields" --> claude["Claude Haiku 5.5"]
@@ -177,7 +177,7 @@ flowchart LR
 | Redis down at upload | 201 anyway; the sweeper enqueues it once Redis is back |
 | Worker stopped or restarted | Running extractions get 25s to finish; anything left is handed back as `queued` (fenced, attempt refunded, run logged) and claimed as soon as a worker is up. Tested: re-claimed 1s after the restart |
 | `FLUSHALL`, then restart | Nothing lost; the sweeper re-enqueues from Postgres. Tested: the restart handed the version back, it was re-claimed 1s later, and nothing earlier changed |
-| Worker killed | No chance to hand back: stalled once the 30s lease expires, claimed again when BullMQ's stall check frees the dead job. Tested: stalled at 30s, re-claimed at 64s. Docker counts `docker kill` as a manual stop, so start the container again |
+| Worker killed | No chance to hand back: stalled once the 30s lease expires, then the next sweep re-enqueues it under a reclaim job id, so the dead worker's job can't block it. Tested: stalled at 30s, re-claimed at 33s. Docker counts `docker kill` as a manual stop, so start the container again |
 | Postgres down at upload | 500 with a generic error, nothing written, fine once it's back. Tested |
 | Postgres down mid-extraction | Stalled once the lease expires, re-extracted when Postgres returns. Tested: done 42s after it came back |
 | Save fails | Retried 3 times with the same model answer, then `failed` with the database's reason and a Retry button |
@@ -226,7 +226,7 @@ I built this with Claude Code (Claude Opus 5.5 for most of the build, Claude Fab
 - **No quote highlighting** inside the full document text.
 - **No auth, no pagination, no deploy.**
 - **`FAKE_LLM` skips PDF parsing and evidence validation.** Its values carry the placeholder quote `fake`, which is never checked against any text, and carry-over always reports "changed" under it. It exists only to exercise the recovery paths; every claim about evidence in this README is about the real extractor.
-- **A killed worker's extraction is retried, not resumed,** and only after its 30-second lease plus BullMQ's own stall check, about a minute in all. A clean stop or restart hands it back at once. Next: tune BullMQ's lock and stall intervals, or let the sweeper clear a dead worker's job, so a kill recovers as fast as a restart.
+- **A killed worker's extraction is retried, not resumed:** it starts over (a second model call) once its 30-second lease expires and the next sweep picks it up, about 30 to 40 seconds after the kill. A clean stop or restart hands it back at once.
 - **Values are shown in canonical form** (`5230.29`, `2025-10-14`), without currency or locale formatting.
 
 ## At 10,000 documents
