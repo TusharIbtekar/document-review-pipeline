@@ -16,6 +16,24 @@ export const humanize = (key: string) => {
   return s.charAt(0).toUpperCase() + s.slice(1);
 };
 
+export type RunOutcome = "ok" | "failed" | "released" | "stale";
+
+// The worker writes "released: ..." for a shutdown hand-back and "discarded: ..." for a lost claim.
+export function runOutcome(error: string | null): RunOutcome {
+  if (error === null) return "ok";
+  if (error.startsWith("released:")) return "released";
+  if (error.startsWith("discarded:")) return "stale";
+  return "failed";
+}
+
+export function prettyJson(raw: string): string {
+  try {
+    return JSON.stringify(JSON.parse(raw) as unknown, null, 2);
+  } catch {
+    return raw;
+  }
+}
+
 export const inProgress = (status: Status) => status === "queued" || status === "extracting";
 
 export const statusLabel = (v: { status: Status; stalled: boolean }) => (v.stalled ? "Stalled" : humanize(v.status));

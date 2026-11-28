@@ -636,6 +636,69 @@ button.quote[aria-pressed="true"] {
   box-shadow: 0 0 0 1px var(--accent);
 }
 
+.log {
+  margin-top: 40px;
+}
+
+.log summary {
+  cursor: pointer;
+}
+
+.log > details > summary {
+  font-size: 16px;
+  line-height: 24px;
+  font-weight: 500;
+}
+
+.log-version {
+  margin: 12px 0;
+  padding-left: 12px;
+  border-left: 2px solid var(--hairline-strong);
+}
+
+.log-run {
+  margin: 12px 0;
+}
+
+.log-run p {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  margin: 0 0 4px;
+}
+
+.run-outcome {
+  font-weight: 500;
+}
+
+.run-ok {
+  color: var(--positive);
+}
+
+.run-failed {
+  color: var(--negative);
+}
+
+.run-released,
+.run-stale {
+  color: var(--text-2);
+}
+
+.log-json {
+  max-height: 320px;
+  margin: 4px 0 8px;
+  padding: 8px 12px;
+  overflow: auto;
+  border: 1px solid var(--hairline);
+  border-radius: 6px;
+  background: var(--raised);
+  font-family: var(--mono);
+  font-size: 12px;
+  line-height: 16px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
 @media (max-width: 720px) {
   main {
     padding: 24px 16px 48px;

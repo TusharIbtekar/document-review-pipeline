@@ -90,6 +90,17 @@ export const reviewValue = (valueId: number, review: ReviewInput) =>
     body: JSON.stringify(review),
   });
 
+export interface Run {
+  id: number;
+  attempt: number;
+  createdAt: string;
+  error: string | null;
+  prompt: string | null;
+  rawResponse: string | null;
+}
+
+export const fetchRuns = (versionId: number) => request<Run[]>(`/versions/${versionId}/runs`);
+
 export const retryVersion = (versionId: number) =>
   request<unknown>(`/versions/${versionId}/retry`, { method: "POST" });
 

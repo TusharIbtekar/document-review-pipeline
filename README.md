@@ -21,6 +21,7 @@ Open http://localhost:5173. The API is on http://localhost:3000.
 2. Approve the values, correct one (say the vendor name), and watch the progress counts.
 3. On the same page, upload `fixtures/documents/invoice-001.v2.pdf` as a new version. When it finishes, three reviews are marked carried over and exactly two values (due date and total) are back to pending, each showing the version 1 value and review beside it.
 4. Open the market report: `median_household_income` is a gap, because the report never states it.
+5. At the bottom of any document, open the Extraction log: every attempt per version, with the exact prompt sent to the model and its raw response.
 
 **Older versions** stay viewable after a new one exists. On the document page, the Versions list has a "View read-only" link for each older version (`#/documents/<id>?version=N`). It shows that version's values, quotes and reviews as they were, with no review actions. The API equivalent is `GET /documents/<id>?version=N`.
 
@@ -91,7 +92,7 @@ documents ──< document_versions ──< extracted_values ──< reviews
 | `document_versions` | PDF bytes, parsed text, status, attempts, lease, claim token | One row per upload, never overwritten, so old versions stay queryable. Status lives here, not in Redis. The parsed text is stored, so version N's evidence is always checked against version N's text. A partial index on in-flight rows (`queued`, `extracting`) serves the sweep. |
 | `extracted_values` | one row per expected field: value or gap reason, evidence quote, `previous_value_id`, `changed` | `unique (version_id, field_key)` makes duplicate values impossible. A CHECK requires each row to be either a value with evidence or a gap with a reason. |
 | `reviews` | approve or correct, corrected value, note, origin (`reviewer` or `carried_over`), `source_review_id` | Append-only. The current review is the one with the highest `id`: ids are assigned under the document lock, so they follow the order reviews were saved, while `created_at` (a transaction's start time) can disagree when two reviews race. A carried-over review is a new row on the new value that points at the review it was copied from. |
-| `extraction_runs` | prompt, raw response, error per attempt | Append-only debugging log, including runs whose result was thrown away because another worker took over. |
+| `extraction_runs` | prompt, raw response, error per attempt | Append-only debugging log, including runs whose result was thrown away because another worker took over. Readable in each document's Extraction log, or at `GET /versions/:id/runs`. |
 
 A correction never replaces the extracted value; it sits beside it in `reviews`. The extracted value and its quote are the provenance (what the model read and where), so they are never mutated. Progress counts are derived in SQL from the current review of each value, never stored.
 

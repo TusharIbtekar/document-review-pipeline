@@ -6,9 +6,11 @@ import {
   displayState,
   humanize,
   parseRoute,
+  prettyJson,
   pollDelay,
   previousShown,
   progressText,
+  runOutcome,
   quoteView,
   shouldPoll,
   splitAt,
@@ -323,5 +325,21 @@ describe("splitAt", () => {
 
   it("returns the whole text before an empty match when there is no range", () => {
     expect(splitAt("Total Due: $5", null)).toEqual(["Total Due: $5", "", ""]);
+  });
+});
+
+describe("runOutcome", () => {
+  it("reads an attempt's outcome from its stored error", () => {
+    expect(runOutcome(null)).toBe("ok");
+    expect(runOutcome("released: the worker shut down before the extraction finished")).toBe("released");
+    expect(runOutcome("discarded: the claim was lost to another worker")).toBe("stale");
+    expect(runOutcome("LLM extraction failed: 529 overloaded")).toBe("failed");
+  });
+});
+
+describe("prettyJson", () => {
+  it("indents JSON and leaves anything else as it is", () => {
+    expect(prettyJson('{"a":1,"b":[2]}')).toBe('{\n  "a": 1,\n  "b": [\n    2\n  ]\n}');
+    expect(prettyJson("not json")).toBe("not json");
   });
 });

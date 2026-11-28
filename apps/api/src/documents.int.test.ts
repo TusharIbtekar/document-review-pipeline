@@ -1,4 +1,4 @@
-import { claimVersion, completeVersion, connect, type Db, failVersion, getDocument } from "@drp/db";
+import { claimVersion, completeVersion, connect, type Db, failVersion, getDocument, recordRun } from "@drp/db";
 import { prepareTestDatabase, resetTestDatabase } from "@drp/db/testing";
 import { randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
@@ -138,4 +138,28 @@ test("POST /documents/:id/versions rejects a non-PDF and an unknown document", a
   expect((await app.inject({ method: "POST", url: `/documents/${documentId}/versions`, ...notPdf })).statusCode).toBe(400);
   const pdf = await multipartBody({ file: { data: invoice, filename: "a.pdf" } });
   expect((await app.inject({ method: "POST", url: "/documents/nope/versions", ...pdf })).statusCode).toBe(404);
+});
+
+test("GET /versions/:id/runs lists each attempt's prompt, raw response and error, oldest first", async () => {
+  const app = buildApp({ db, enqueue: () => Promise.resolve() });
+  const { versionId } = (await app.inject({ method: "POST", url: "/documents", ...(await upload()) })).json<{
+    versionId: number;
+  }>();
+  const runs = () => app.inject(`/versions/${versionId}/runs`);
+  expect((await runs()).json()).toEqual([]);
+
+  await recordRun(db, { versionId, attempt: 1, prompt: '{"model":"m"}', rawResponse: null, error: "LLM extraction failed: 529" });
+  await recordRun(db, { versionId, attempt: 2, prompt: '{"model":"m"}', rawResponse: '{"id":"msg"}', error: null });
+  const res = await runs();
+  expect(res.statusCode).toBe(200);
+  const body = res.json<{ attempt: number; error: string | null; prompt: string; rawResponse: string | null; createdAt: string }[]>();
+  expect(body.map((r) => [r.attempt, r.error, r.rawResponse])).toEqual([
+    [1, "LLM extraction failed: 529", null],
+    [2, null, '{"id":"msg"}'],
+  ]);
+  expect(body[0]!.prompt).toBe('{"model":"m"}');
+  expect(new Date(body[0]!.createdAt).toISOString()).toBe(body[0]!.createdAt);
+
+  expect((await app.inject("/versions/999999/runs")).statusCode).toBe(404);
+  expect((await app.inject("/versions/abc/runs")).statusCode).toBe(404);
 });

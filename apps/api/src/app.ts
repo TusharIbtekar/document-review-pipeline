@@ -1,6 +1,6 @@
 import multipart from "@fastify/multipart";
 import { DOCUMENT_TYPES, isDocumentType } from "@drp/core";
-import { createDocument, createVersion, type Db, getDocument, listDocuments, retryVersion } from "@drp/db";
+import { createDocument, createVersion, type Db, getDocument, listDocuments, listRuns, retryVersion } from "@drp/db";
 import Fastify, { type FastifyError, type FastifyRequest } from "fastify";
 import { registerReviewRoutes } from "./reviews.js";
 
@@ -10,6 +10,9 @@ export interface Deps {
 }
 
 const isPdf = (buf: Buffer) => buf.subarray(0, 5).toString("latin1") === "%PDF-";
+
+const versionIdParam = (raw: string) =>
+  /^[1-9]\d*$/.test(raw) && Number.isSafeInteger(Number(raw)) ? Number(raw) : null;
 
 async function readUpload(req: FastifyRequest) {
   const fields: Record<string, unknown> = {};
@@ -74,10 +77,8 @@ export function buildApp(deps: Deps) {
   app.get("/documents", () => listDocuments(deps.db));
 
   app.post<{ Params: { id: string } }>("/versions/:id/retry", async (req, reply) => {
-    if (!/^[1-9]\d*$/.test(req.params.id) || !Number.isSafeInteger(Number(req.params.id))) {
-      return reply.code(404).send({ error: "version not found" });
-    }
-    const versionId = Number(req.params.id);
+    const versionId = versionIdParam(req.params.id);
+    if (versionId === null) return reply.code(404).send({ error: "version not found" });
     const result = await retryVersion(deps.db, versionId);
     if (result === "not_found") return reply.code(404).send({ error: "version not found" });
     if (result === "not_failed") {
@@ -105,6 +106,13 @@ export function buildApp(deps: Deps) {
       return doc;
     },
   );
+
+  app.get<{ Params: { id: string } }>("/versions/:id/runs", async (req, reply) => {
+    const versionId = versionIdParam(req.params.id);
+    const runs = versionId === null ? null : await listRuns(deps.db, versionId);
+    if (!runs) return reply.code(404).send({ error: "version not found" });
+    return runs;
+  });
 
   registerReviewRoutes(app, deps);
 

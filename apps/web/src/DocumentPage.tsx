@@ -2,9 +2,11 @@ import { type FormEvent, useEffect, useRef, useState } from "react";
 import {
   type DocumentDetail,
   errorMessage,
+  fetchRuns,
   retryVersion,
   type ReviewInput,
   reviewValue,
+  type Run,
   uploadVersion,
   usePolled,
   type ValueItem,
@@ -23,6 +25,9 @@ import {
   splitAt,
   stateLabel,
   valueRows,
+  prettyJson,
+  type RunOutcome,
+  runOutcome,
 } from "./logic";
 
 const busy = (doc: DocumentDetail) => shouldPoll(doc.versions);
@@ -68,6 +73,7 @@ export function DocumentPage({ id, version }: { id: string; version: number | un
           )}
           <Values doc={doc} readOnly={readOnly} onReviewed={reload} />
           <Versions doc={doc} />
+          <ExtractionLog versions={doc.versions} />
         </>
       )}
     </main>
@@ -481,6 +487,76 @@ function UploadVersion({ documentId, onUploaded }: { documentId: string; onUploa
         <p className="error-text" role="alert">
           {error}
         </p>
+      )}
+    </div>
+  );
+}
+
+const RUN_LABEL: Record<RunOutcome, string> = {
+  ok: "Saved",
+  failed: "Failed",
+  released: "Handed back",
+  stale: "Discarded, claim lost",
+};
+
+function ExtractionLog({ versions }: { versions: Version[] }) {
+  return (
+    <section className="log">
+      <details>
+        <summary>Extraction log</summary>
+        <p className="muted">Every extraction attempt, with the prompt sent to the model and its raw response.</p>
+        {[...versions].reverse().map((v) => (
+          <VersionRuns key={v.id} version={v} />
+        ))}
+      </details>
+    </section>
+  );
+}
+
+function VersionRuns({ version }: { version: Version }) {
+  const [runs, setRuns] = useState<Run[]>();
+  const [error, setError] = useState<string>();
+
+  function toggle(open: boolean) {
+    if (!open) return;
+    setError(undefined);
+    fetchRuns(version.id).then(setRuns, (e: unknown) => setError(errorMessage(e)));
+  }
+
+  return (
+    <details className="log-version" onToggle={(e) => toggle(e.currentTarget.open)}>
+      <summary>Version {version.number}</summary>
+      {error && <p className="error-text">Could not load the log: {error}</p>}
+      {runs?.length === 0 && <p className="muted">No attempts recorded yet.</p>}
+      {runs?.map((run) => (
+        <RunEntry key={run.id} run={run} />
+      ))}
+    </details>
+  );
+}
+
+function RunEntry({ run }: { run: Run }) {
+  const outcome = runOutcome(run.error);
+  return (
+    <div className="log-run">
+      <p>
+        <span className={`run-outcome run-${outcome}`}>{RUN_LABEL[outcome]}</span>
+        <span className="muted">
+          Attempt {run.attempt}, <time dateTime={run.createdAt}>{new Date(run.createdAt).toLocaleString()}</time>
+        </span>
+      </p>
+      {outcome !== "ok" && run.error && <p className="note">{run.error}</p>}
+      {run.prompt && (
+        <details>
+          <summary>Prompt</summary>
+          <pre className="log-json">{prettyJson(run.prompt)}</pre>
+        </details>
+      )}
+      {run.rawResponse && (
+        <details>
+          <summary>Raw response</summary>
+          <pre className="log-json">{prettyJson(run.rawResponse)}</pre>
+        </details>
       )}
     </div>
   );

@@ -210,7 +210,7 @@ Each version also carries `stalled`: true when it is `extracting` but its lease 
 
 Each value also carries its current `review` (null means pending), `changed`, and `previous`: the same field in the carry-over source version, with its value, quote, gap reason and current review. That is what the UI shows beside a changed value or a reviewed gap.
 
-Beyond the brief's endpoints: `GET /documents` lists each document with its newest version and its progress (for the UI list), and `GET /documents/:id/progress` returns the counts for the newest extracted version.
+Beyond the brief's endpoints: `GET /documents` lists each document with its newest version and its progress (for the UI list), and `GET /documents/:id/progress` returns the counts for the newest extracted version. `GET /versions/:id/runs` returns that version's extraction attempts, oldest first, each with its error, prompt and raw response; the document page shows them in a collapsed Extraction log that loads a version's runs only when it is opened.
 
 ## 11. Tests
 

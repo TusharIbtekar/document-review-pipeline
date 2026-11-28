@@ -250,6 +250,38 @@ export async function retryVersion(
   });
 }
 
+export interface RunView {
+  id: number;
+  attempt: number;
+  createdAt: string;
+  error: string | null;
+  prompt: string | null;
+  rawResponse: string | null;
+}
+
+export async function listRuns(db: Db, versionId: number): Promise<RunView[] | null> {
+  const [version] = await db.execute(sql`select 1 from document_versions where id = ${versionId}`);
+  if (!version) return null;
+  const rows = await db.execute<{
+    id: number;
+    attempt: number;
+    created_at: string;
+    error: string | null;
+    prompt: string | null;
+    raw_response: string | null;
+  }>(sql`
+    select id, attempt, created_at, error, prompt, raw_response
+    from extraction_runs where version_id = ${versionId} order by id`);
+  return rows.map((r) => ({
+    id: Number(r.id),
+    attempt: r.attempt,
+    createdAt: new Date(r.created_at).toISOString(),
+    error: r.error,
+    prompt: r.prompt,
+    rawResponse: r.raw_response,
+  }));
+}
+
 export async function nextQueuedVersion(db: Db, documentId: string): Promise<number | null> {
   const [row] = await db.execute<{ id: number }>(sql`
     select id from document_versions
