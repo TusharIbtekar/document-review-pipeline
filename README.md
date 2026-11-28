@@ -50,8 +50,9 @@ curl -s localhost:3000/documents/<documentId>
 
 | Case | While the version is `extracting` | Expect |
 | --- | --- | --- |
-| Worker killed | `docker compose kill worker`, then `docker compose up -d worker` | `extracted` about 90 seconds later (the 60-second lease expires, then the 30-second fake run) |
-| Redis flushed | `docker compose exec redis redis-cli FLUSHALL`, then `docker compose restart` | the same, and every existing value and review is still there |
+| Worker restarted | `docker compose restart worker` | The restart takes about 25 seconds while the worker hands the version back; it is claimed again a second later and `extracted` 30 seconds after that |
+| Worker killed | `docker compose kill worker`, then `FAKE_LLM=1 FAKE_LLM_DELAY_MS=30000 docker compose up -d worker` | Stalled after the 30-second lease, claimed again around 60 seconds (BullMQ's own stall check frees the dead job), then the 30-second fake run |
+| Redis flushed | `docker compose exec redis redis-cli FLUSHALL`, then `docker compose restart` | Like a worker restart: handed back, claimed again within a second of the restart, and every existing value and review is still there |
 | New version mid-extraction | `curl -s -F file=@fixtures/documents/invoice-001.v2.pdf localhost:3000/documents/<documentId>/versions` | 201 and `queued`; it starts as soon as the earlier version settles |
 | Extraction error | `FAKE_LLM=1 FAKE_LLM_FAIL=1 docker compose up -d worker`, then upload | `failed` with "fake LLM failure"; after `FAKE_LLM=1 docker compose up -d worker`, `curl -X POST localhost:3000/versions/<versionId>/retry` (or the Retry button) brings it to `extracted` |
 
@@ -113,7 +114,7 @@ flowchart TB
 
     subgraph worker["worker: one extraction"]
         direction LR
-        claim["Claim<br/>token + 60s lease"] --> parse["Parse<br/>PDF text"]
+        claim["Claim<br/>token + 30s lease"] --> parse["Parse<br/>PDF text"]
         parse --> ask["Ask Claude<br/>strict tool"]
         ask --> check["Check evidence<br/>quote in text,<br/>value in quote"]
         check --> save["Fenced save<br/>values + carried-over<br/>reviews"]
@@ -121,7 +122,7 @@ flowchart TB
 
     subgraph background["worker: background"]
         direction LR
-        hb["Heartbeat<br/>extends the lease<br/>every 20s"]
+        hb["Heartbeat<br/>extends the lease<br/>every 10s"]
         sw["Sweeper<br/>re-enqueues stranded<br/>versions every 30s"]
     end
 
@@ -143,10 +144,10 @@ sequenceDiagram
     A-->>U: 201 (never waits on Redis)
     A-)R: enqueue version-N
     R-)W: job version-N
-    W->>P: claim: UPDATE ... RETURNING<br/>new token, 60s lease, attempt + 1
+    W->>P: claim: UPDATE ... RETURNING<br/>new token, 30s lease, attempt + 1
     W->>W: parse PDF text
     W->>C: forced strict tool call
-    Note over W,P: heartbeat extends the lease every 20s, fenced on the token
+    Note over W,P: heartbeat extends the lease every 10s, fenced on the token
     C-->>W: value, quote, not-found reason per field
     W->>W: quote in this version's text? value in its quote? else a gap
     W->>P: one transaction: lock document,<br/>set extracted if the token still matches,<br/>insert values and carried-over reviews
@@ -174,10 +175,11 @@ flowchart LR
 | What fails | What happens |
 | --- | --- |
 | Redis down at upload | 201 anyway; the sweeper enqueues it once Redis is back |
-| `FLUSHALL`, then restart | Nothing lost; the sweeper re-enqueues from Postgres. Tested: 31 values untouched, done 91s after the restart |
-| Worker killed | Lease expires, shown as stalled, reclaimed. Tested: 91s. Docker counts `docker kill` as a manual stop, so start the container again |
+| Worker stopped or restarted | Running extractions get 25s to finish; anything left is handed back as `queued` (fenced, attempt refunded, run logged) and claimed as soon as a worker is up. Tested: re-claimed 1s after the restart |
+| `FLUSHALL`, then restart | Nothing lost; the sweeper re-enqueues from Postgres. Tested: the restart handed the version back, it was re-claimed 1s later, and nothing earlier changed |
+| Worker killed | No chance to hand back: stalled once the 30s lease expires, claimed again when BullMQ's stall check frees the dead job. Tested: stalled at 30s, re-claimed at 64s. Docker counts `docker kill` as a manual stop, so start the container again |
 | Postgres down at upload | 500 with a generic error, nothing written, fine once it's back. Tested |
-| Postgres down mid-extraction | Stalled once the lease expires, re-extracted when Postgres returns. Tested: done 70s after it came back |
+| Postgres down mid-extraction | Stalled once the lease expires, re-extracted when Postgres returns. Tested: done 42s after it came back |
 | Save fails | Retried 3 times with the same model answer, then `failed` with the database's reason and a Retry button |
 | LLM error, timeout or refusal | `failed` with the reason, run logged, Retry |
 | Two workers on one version | Only the current claim token can write; the other result is logged as stale |
@@ -224,7 +226,7 @@ I built this with Claude Code (Claude Opus 5.5 for most of the build, Claude Fab
 - **No quote highlighting** inside the full document text.
 - **No auth, no pagination, no deploy.**
 - **`FAKE_LLM` skips PDF parsing and evidence validation.** Its values carry the placeholder quote `fake`, which is never checked against any text, and carry-over always reports "changed" under it. It exists only to exercise the recovery paths; every claim about evidence in this README is about the real extractor.
-- **A version whose worker dies is retried, not resumed.** Once its 60-second lease expires the UI shows it as stalled, and the sweeper hands it to the next running worker, which starts the extraction over. Next: release claims on a clean shutdown, so a restart picks them up at once instead of after the lease.
+- **A killed worker's extraction is retried, not resumed,** and only after its 30-second lease plus BullMQ's own stall check, about a minute in all. A clean stop or restart hands it back at once. Next: tune BullMQ's lock and stall intervals, or let the sweeper clear a dead worker's job, so a kill recovers as fast as a restart.
 - **Values are shown in canonical form** (`5230.29`, `2025-10-14`), without currency or locale formatting.
 
 ## At 10,000 documents

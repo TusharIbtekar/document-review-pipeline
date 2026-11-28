@@ -131,11 +131,11 @@ A correction is a `reviews` row with `corrected_value`; it never replaces `extra
 
 **Enqueue.** The API commits the version as `queued` in Postgres first, then enqueues. If the enqueue fails (Redis down), the upload still returns 201 and the sweeper enqueues the version later. The enqueue must not be able to hold the response.
 
-**Claim (Postgres decides who works on what).** A worker claims a version in one `UPDATE ... RETURNING`: status `queued`, or `extracting` with an expired lease, **and no earlier version of the same document is `queued` or `extracting`**. On success it sets `status = extracting`, increments `attempts`, sets a new `claim_token` and `lease_expires_at = now() + 60s`. Zero rows returned means someone else owns it, it already finished, or an earlier version blocks it: the job completes as a no-op.
+**Claim (Postgres decides who works on what).** A worker claims a version in one `UPDATE ... RETURNING`: status `queued`, or `extracting` with an expired lease, **and no earlier version of the same document is `queued` or `extracting`**. On success it sets `status = extracting`, increments `attempts`, sets a new `claim_token` and `lease_expires_at = now() + 30s`. Zero rows returned means someone else owns it, it already finished, or an earlier version blocks it: the job completes as a no-op.
 
 The version-ordering rule lives in this claim, not in Redis, so it holds after a flush or a duplicate job.
 
-**Heartbeat.** While working, the worker extends `lease_expires_at` every 20s, fenced on `claim_token`. If the fenced update hits zero rows, the claim was lost and the worker stops.
+**Heartbeat.** While working, the worker extends `lease_expires_at` every 10s (a third of the lease, so one late heartbeat can't let a live claim lapse), fenced on `claim_token`. If the fenced update hits zero rows, the claim was lost and the worker stops.
 
 **LLM timeout.** Each LLM request has a timeout (SDK `timeout` option), so a hung call cannot keep the heartbeat alive forever. Timeout is an LLM error: the version goes to `failed`. Value: proposed 60s per request; SDK built-in retries apply on top.
 
@@ -153,7 +153,9 @@ The version-ordering rule lives in this claim, not in Redis, so it holds after a
 
 **Next version.** When a version settles (`extracted` or `failed`), the worker enqueues the document's next `queued` version at once, so it doesn't wait up to 30s for the sweep. A failed enqueue there is ignored; the sweeper is the fallback.
 
-**Restarts.** `api`, `worker` and `web` have `restart: unless-stopped`, which covers crashes. Docker treats `docker kill` and `docker compose kill` as a manual stop, so a killed container stays down until it is started again (`docker compose up -d`); recovery then proceeds as above (verified: kill and `FLUSHALL` mid-extraction both finished about 91s after the restart, nothing lost).
+**Restarts.** `api`, `worker` and `web` have `restart: unless-stopped`, which covers crashes. Docker treats `docker kill` and `docker compose kill` as a manual stop, so a killed container stays down until it is started again (`docker compose up -d`); recovery then proceeds as above (measured with the 30s lease: a killed worker's version showed as stalled at 30s and was claimed again at 64s, once BullMQ's own stall check freed the dead job; nothing lost).
+
+**Shutdown.** On SIGTERM the worker stops taking jobs and gives running extractions 25s to finish. Then it aborts what is left and hands each version back with `releaseVersion`: `queued`, token and lease cleared, attempt refunded (a deliberate stop is not a crash), fenced on the claim token, with a run row saying it was released. It exits before compose's `stop_grace_period` of 30s ends in a SIGKILL, and the next worker's boot sweep picks the version up at once. Measured: `docker compose restart` (also after `FLUSHALL`) took about 25s and the version was claimed again 1s later.
 
 ## 6. Re-extraction and carry-over
 
