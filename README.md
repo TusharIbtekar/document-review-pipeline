@@ -208,7 +208,7 @@ Each is argued in [docs/decisions.md](docs/decisions.md); the short version:
 All three seeded fixtures and the revised invoice were run through `claude-haiku-5-5`, set up as above:
 
 - **Invoice, lease and market report:** every field came back with a verbatim quote, including quotes that span line breaks. The report's `median_household_income` came back as a gap with the reason "The document does not state median household income." The report took about 6 seconds.
-- **Invoice v1 to v2, three runs:** each time, exactly `due_date` and `total_amount` went back to pending and the other three reviews carried over, the vendor-name correction included.
+- **Invoice v1 to v2, four runs:** each time, exactly `due_date` and `total_amount` went back to pending and the other three reviews carried over, the vendor-name correction included. Those ran under the earlier rule; a fourth run under the final same-quote rule, on a freshly seeded stack, gave the same result, with every carried field quoting exactly what it quoted in v1.
 - **The lease's `term_months`** is written "twenty-four (24)" in the document; the normalizer takes the digits, so it is stored as `24`.
 - **The first real request failed:** the API allows at most 16 nullable properties in a strict tool schema, and the report's 6 fields needed 18. Each field is now three plain strings, with `""` for "not found", and a unit test keeps unions out of the schema.
 

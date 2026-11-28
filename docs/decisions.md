@@ -50,7 +50,7 @@ All primary keys are `bigserial` except `documents.id`. Sequential ids give a re
 | id     | text PK (fixture ids are strings like `doc-invoice-001`) |
 | type   | `invoice` / `lease` / `market_report` |
 | title  | |
-| created_at | Display order only: the list sorts by it, ties broken by `id`. Each upload is its own transaction, so the caveat above doesn't bite |
+| created_at | Display order only: the list sorts by it, ties broken by `id`. Each upload is its own transaction, so the caveat above doesn't bite; the three seeded fixtures share one and fall back to `id` order |
 
 Current version = highest `version_number` in `document_versions`. Not stored on `documents`.
 
