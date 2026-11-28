@@ -181,7 +181,7 @@ flowchart LR
 | Worker killed | No chance to hand back: stalled once the 30s lease expires, then the next sweep re-enqueues it under a reclaim job id, so the dead worker's job can't block it. Tested: stalled at 30s, re-claimed at 33s. Docker counts `docker kill` as a manual stop, so start the container again |
 | Postgres down at upload | 500 with a generic error, nothing written, fine once it's back. Tested |
 | Postgres down mid-extraction | Stalled once the lease expires, re-extracted when Postgres returns. Tested: done 42s after it came back |
-| Save fails | Retried 3 times with the same model answer, then `failed` with the database's reason and a Retry button |
+| Save fails | Tried 3 times, about 1s and 3s apart, with the same model answer, then `failed` with the database's reason and a Retry button |
 | LLM error, timeout or refusal | `failed` with the reason, run logged, Retry |
 | Two workers on one version | Only the current claim token can write; the other result is logged as stale |
 | Same version extracted twice | Claim, fenced write and a unique constraint each stop it |

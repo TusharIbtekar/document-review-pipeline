@@ -139,7 +139,7 @@ The version-ordering rule lives in this claim, not in Redis, so it holds after a
 
 **Heartbeat.** While working, the worker extends `lease_expires_at` every 10s (a third of the lease, so one late heartbeat can't let a live claim lapse), fenced on `claim_token`. If the fenced update hits zero rows, the claim was lost and the worker stops.
 
-**LLM timeout.** Each LLM request has a timeout (SDK `timeout` option), so a hung call cannot keep the heartbeat alive forever. Timeout is an LLM error: the version goes to `failed`. Value: proposed 60s per request; SDK built-in retries apply on top.
+**LLM timeout.** Each LLM request has a timeout (SDK `timeout` option), so a hung call cannot keep the heartbeat alive forever. Timeout is an LLM error: the version goes to `failed`. Value: 60s per request; SDK built-in retries apply on top.
 
 **Fake mode.** Off by default. Turned on only by `FAKE_LLM=1` (with `FAKE_LLM_DELAY_MS` and `FAKE_LLM_FAIL=1`), for exercising the pipeline and the recovery paths without a key. It replaces only the model call: the real pipeline (PDF parsing, evidence and value checks, normalization, run log) runs around a stand-in that reads the same request Claude would and answers each field with the first line naming its label, the value being what follows the colon. On the invoice, vendor name and total come out as gaps under it. `FAKE_LLM_FAIL=1` makes that model call fail, so the failure goes through the real error path, prompt included. A malformed `FAKE_LLM_DELAY_MS` stops the worker at startup instead of silently meaning no delay. A missing API key never falls back to fake mode: that case is `failed` (section 8). The tests use a separate double, `fakeExtractor`, that skips the whole pipeline so dummy PDF bytes are enough.
 

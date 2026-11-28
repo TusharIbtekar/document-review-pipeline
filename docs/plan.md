@@ -16,7 +16,7 @@ Deadline: Saturday 28 November 2026, 23:59 UTC.
 - [x] 7b. UI: review actions
 - [x] 6. New versions and carry-over
 - [x] 7c. UI: carry-over and older versions
-- [ ] 8. README and submission
+- [ ] 8. README and submission (README done; the fresh-clone check at HEAD and the session-log gist are left)
 
 Each slice ends in something runnable, with its tests, and keeps `pnpm turbo run build test lint typecheck` green.
 
@@ -55,7 +55,7 @@ Every item is a hard requirement from the brief, with how to test it.
 - **E6** `FLUSHALL` plus a restart loses no value, review or status, and mid-flight documents finish or are retryable. Test: flush mid-extraction, restart the stack.
 - **E7** Every value carries an evidence quote, and a quote that isn't in that version's parsed text becomes a gap (null value, reason). Test: a fake LLM returns an invented quote.
 - **E8** A field the LLM can't find is a gap with a reason. Test: `median_household_income` on the market report, which isn't in the PDF.
-- **E9** Version N's evidence and review view use N's text after N+1 exists. Test: after v2, v1 still returns v1's values, quotes and reviews, each quote checked against v1's stored text (the API returns values, not the text itself).
+- **E9** Version N's evidence and review view use N's text after N+1 exists. Test: after v2, v1 still returns v1's values, quotes and reviews, each quote checked against v1's stored text (the API also returns v1's stored text, which the UI highlights the quote in).
 - **E10** The prompt and raw response are stored per extraction. Test: one `extraction_runs` row per LLM call.
 
 ### Re-extraction
@@ -122,7 +122,7 @@ Every item is a hard requirement from the brief, with how to test it.
 
 - **First step**: the kill test, to see what BullMQ does with a dead worker's job. This is unverified so far and decides how long recovery takes.
 - **Build**
-  - Heartbeat, reclaim on an expired lease, and the sweeper (on boot and every 30s) with the 3-attempt cap.
+  - Heartbeat, reclaim on an expired lease, and the sweeper (on boot and every 10s) with the 3-attempt cap.
   - Errors set `failed` and `last_error`, fenced on the token.
   - `POST /versions/:id/retry`.
   - Finished jobs are removed from Redis. Stale results are logged to `extraction_runs`.
