@@ -65,6 +65,7 @@ export function DocumentList() {
 function UploadForm() {
   const [error, setError] = useState<string>();
   const [sending, setSending] = useState(false);
+  const [hasFile, setHasFile] = useState(false);
 
   async function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -102,9 +103,15 @@ function UploadForm() {
         </label>
         <label>
           PDF
-          <input name="file" type="file" accept="application/pdf,.pdf" required />
+          <input
+            name="file"
+            type="file"
+            accept="application/pdf,.pdf"
+            required
+            onChange={(e) => setHasFile(Boolean(e.currentTarget.files?.length))}
+          />
         </label>
-        <button type="submit" disabled={sending}>
+        <button type="submit" disabled={sending || !hasFile}>
           {sending ? "Uploading..." : "Upload"}
         </button>
       </form>
