@@ -1,4 +1,4 @@
-import { FIELDS, isDocumentType } from "@drp/core";
+import { FIELDS, isDocumentType, locateQuote } from "@drp/core";
 import type { Progress, Review, Status, ValueItem } from "./api";
 
 export type Route = { name: "list" } | { name: "document"; id: string; version: number | undefined };
@@ -66,6 +66,18 @@ export function describeReview(value: string | null, review: Review | null) {
 // decisions.md section 6: changed values, and reviewed gaps that are still gaps, show the previous version.
 export const previousShown = (item: ValueItem) =>
   item.review === null && (item.changed || item.previous?.review) ? item.previous : null;
+
+// A gap's quote is the model's, rejected by validation (decisions.md section 3).
+export function quoteView(item: ValueItem, text: string | null) {
+  if (!item.evidenceQuote) return null;
+  const range = text === null ? null : locateQuote(text, item.evidenceQuote);
+  return { quote: item.evidenceQuote, rejected: item.value === null, range, notFound: text !== null && range === null };
+}
+
+export function splitAt(text: string, range: { start: number; end: number } | null) {
+  if (!range) return [text, "", ""] as const;
+  return [text.slice(0, range.start), text.slice(range.start, range.end), text.slice(range.end)] as const;
+}
 
 export function countProgress(items: ValueItem[]) {
   const count = (...states: DisplayState[]) => items.filter((i) => states.includes(displayState(i).state)).length;

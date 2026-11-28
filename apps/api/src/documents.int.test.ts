@@ -67,9 +67,12 @@ test("GET /documents/:id names the version its values come from", async () => {
   const after = (await app.inject(`/documents/${documentId}`)).json<Record<string, unknown>>();
   expect(after).toMatchObject({
     currentVersion: { number: 1, status: "extracted" },
-    values: { versionNumber: 1, items: [{ fieldKey: "invoice_number", value: "INV-1" }] },
+    values: { versionNumber: 1, text: "Invoice Number: INV-1", items: [{ fieldKey: "invoice_number", value: "INV-1" }] },
   });
 
+  expect((await app.inject(`/documents/${documentId}?version=1`)).json()).toMatchObject({
+    values: { versionNumber: 1, text: "Invoice Number: INV-1" },
+  });
   expect((await app.inject(`/documents/${documentId}?version=2`)).statusCode).toBe(404);
   expect((await app.inject(`/documents/${documentId}?version=abc`)).statusCode).toBe(400);
   expect((await app.inject("/documents/nope")).statusCode).toBe(404);

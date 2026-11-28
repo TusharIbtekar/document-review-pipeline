@@ -17,7 +17,7 @@ Open http://localhost:5173. The API is on http://localhost:3000.
 
 **What to click first**
 
-1. Open the invoice. Every value sits beside its evidence quote; gaps show why they are empty.
+1. Open the invoice. Every value sits beside its evidence quote; click a quote to highlight its passage in the document text beside the table. Gaps show why they are empty.
 2. Approve the values, correct one (say the vendor name), and watch the progress counts.
 3. On the same page, upload `fixtures/documents/invoice-001.v2.pdf` as a new version. When it finishes, three reviews are marked carried over and exactly two values (due date and total) are back to pending, each showing the version 1 value and review beside it.
 4. Open the market report: `median_household_income` is a gap, because the report never states it.
@@ -223,7 +223,6 @@ I built this with Claude Code (Claude Opus 5.5 for most of the build, Claude Fab
 ## What I cut, and what I would do next
 
 - **No browser tests.** The UI's display logic is unit-tested; the components are not. Next: a few Playwright flows (review, upload v2, retry).
-- **No quote highlighting** inside the full document text.
 - **No auth, no pagination, no deploy.**
 - **`FAKE_LLM` skips PDF parsing and evidence validation.** Its values carry the placeholder quote `fake`, which is never checked against any text, and carry-over always reports "changed" under it. It exists only to exercise the recovery paths; every claim about evidence in this README is about the real extractor.
 - **A killed worker's extraction is retried, not resumed:** it starts over (a second model call) once its 30-second lease expires and the next sweep picks it up, about 30 to 40 seconds after the kill. A clean stop or restart hands it back at once.

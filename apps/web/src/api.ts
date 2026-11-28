@@ -55,7 +55,7 @@ export interface ValueItem {
 
 export interface DocumentDetail extends DocumentSummary {
   versions: Version[];
-  values: { versionNumber: number; items: ValueItem[] } | null;
+  values: { versionNumber: number; text: string | null; items: ValueItem[] } | null;
 }
 
 

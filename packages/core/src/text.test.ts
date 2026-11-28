@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { evidenceAppears, normalizeWhitespace, valueInQuote } from "./text.js";
+import { evidenceAppears, locateQuote, normalizeWhitespace, valueInQuote } from "./text.js";
 
 const INVOICE_TOTALS = [
   "                                              Subtotal:       $4,815.00",
@@ -60,5 +60,49 @@ describe("valueInQuote", () => {
     expect(valueInQuote("$9,999.00", "Total Due: $5,230.29")).toBe(false);
     expect(valueInQuote("2025-10-15", "Due Date: 2025-10-14")).toBe(false);
     expect(valueInQuote("  ", "Total Due: $5,230.29")).toBe(false);
+  });
+});
+
+describe("locateQuote", () => {
+  const slice = (text: string, quote: string) => {
+    const r = locateQuote(text, quote);
+    return r && text.slice(r.start, r.end);
+  };
+
+  it("covers the original characters of a quote spanning a line break", () => {
+    expect(slice(LEASE_RENT, "monthly rent of $2,350.00, due on the first day")).toBe(
+      "monthly rent of $2,350.00, due on\nthe first day",
+    );
+  });
+
+  it("covers the padded spaces of the original text", () => {
+    expect(locateQuote(INVOICE_TOTALS, "Total Due: $5,230.29")).toEqual({
+      start: INVOICE_TOTALS.indexOf("Total Due:"),
+      end: INVOICE_TOTALS.length,
+    });
+    expect(slice(INVOICE_TOTALS, " Total Due: \n$5,230.29 ")).toBe("Total Due:      $5,230.29");
+  });
+
+  it("returns the first occurrence", () => {
+    const text = "Rent: $75.00\nLate fee: $75.00";
+    expect(locateQuote(text, "$75.00")).toEqual({ start: 6, end: 12 });
+  });
+
+  it("returns null for an absent, wrongly cased or empty quote", () => {
+    expect(locateQuote(INVOICE_TOTALS, "Total Due: $6,126.45")).toBeNull();
+    expect(locateQuote(INVOICE_TOTALS, "total due: $5,230.29")).toBeNull();
+    expect(locateQuote(INVOICE_TOTALS, "")).toBeNull();
+    expect(locateQuote(INVOICE_TOTALS, " \n ")).toBeNull();
+  });
+
+  it.each([
+    ["Total Due: $5,230.29", INVOICE_TOTALS],
+    ["total due: $5,230.29", INVOICE_TOTALS],
+    ["Sales Tax (8.625%): $415.29 Total", INVOICE_TOTALS],
+    [" monthly rent of $2,350.00,\ndue on  the first day\n", LEASE_RENT],
+    ["late charge of $75.00. ", LEASE_RENT],
+    ["", LEASE_RENT],
+  ])("finds %j exactly when evidenceAppears accepts it", (quote, text) => {
+    expect(locateQuote(text, quote) !== null).toBe(evidenceAppears(quote, text));
   });
 });

@@ -1,4 +1,4 @@
-import { type FormEvent, useState } from "react";
+import { type FormEvent, useEffect, useRef, useState } from "react";
 import {
   type DocumentDetail,
   errorMessage,
@@ -18,7 +18,9 @@ import {
   humanize,
   inProgress,
   previousShown,
+  quoteView,
   shouldPoll,
+  splitAt,
   stateLabel,
   valueRows,
 } from "./logic";
@@ -149,69 +151,124 @@ function VersionState({ version, onRetried }: { version: Version; onRetried: () 
 }
 
 function Values({ doc, readOnly, onReviewed }: { doc: DocumentDetail; readOnly: boolean; onReviewed: () => void }) {
+  const [active, setActive] = useState<number | null>(null);
   if (!doc.values) return <p className="muted">No extracted values yet.</p>;
+  const { text } = doc.values;
   const older = !readOnly && doc.values.versionNumber < doc.currentVersion.number;
+  const activeItem = doc.values.items.find((i) => i.id === active);
+  const activeRange = activeItem ? (quoteView(activeItem, text)?.range ?? null) : null;
 
   return (
-    <section>
-      <h2>
-        Values from version {doc.values.versionNumber}
-        {older && <span className="tag">Older version</span>}
-      </h2>
-      {older && (
-        <p className="notice">
-          Version {doc.currentVersion.number} has no values yet, so these come from version{" "}
-          {doc.values.versionNumber}. They can still be reviewed.
-        </p>
+    <section className={text === null ? undefined : "with-text"}>
+      <div>
+        <h2>
+          Values from version {doc.values.versionNumber}
+          {older && <span className="tag">Older version</span>}
+        </h2>
+        {older && (
+          <p className="notice">
+            Version {doc.currentVersion.number} has no values yet, so these come from version{" "}
+            {doc.values.versionNumber}. They can still be reviewed.
+          </p>
+        )}
+        <table className="values stack">
+          <thead>
+            <tr>
+              <th scope="col">Field</th>
+              <th scope="col">Value</th>
+              <th scope="col">Evidence</th>
+              <th scope="col">Review</th>
+            </tr>
+          </thead>
+          <tbody>
+            {valueRows(doc.type, doc.values.items).map((row) =>
+              row.item ? (
+                <ValueRow
+                  // The id remounts the row when a new version replaces its value, so an open correction can't post to it.
+                  key={`${row.fieldKey}:${row.item.id}`}
+                  fieldKey={row.fieldKey}
+                  item={row.item}
+                  text={text}
+                  active={row.item.id === active}
+                  onSelect={(id) => setActive(id === active ? null : id)}
+                  readOnly={readOnly}
+                  onReviewed={onReviewed}
+                />
+              ) : (
+                <tr key={row.fieldKey} className="row-pending row-gap">
+                  <th scope="row">{humanize(row.fieldKey)}</th>
+                  <td data-label="Value">
+                    <span className="gap-label">No value</span>
+                    <span className="gap-reason">Not returned by the extraction</span>
+                  </td>
+                  <td data-label="Evidence">
+                    <span className="muted">No quote</span>
+                  </td>
+                  <td data-label="Review" />
+                </tr>
+              ),
+            )}
+          </tbody>
+        </table>
+      </div>
+      {text !== null && (
+        <DocumentText versionNumber={doc.values.versionNumber} text={text} range={activeRange} activeId={active} />
       )}
-      <table className="values stack">
-        <thead>
-          <tr>
-            <th scope="col">Field</th>
-            <th scope="col">Value</th>
-            <th scope="col">Evidence</th>
-            <th scope="col">Review</th>
-          </tr>
-        </thead>
-        <tbody>
-          {valueRows(doc.type, doc.values.items).map((row) =>
-            row.item ? (
-              <ValueRow
-                // The id remounts the row when a new version replaces its value, so an open correction can't post to it.
-                key={`${row.fieldKey}:${row.item.id}`}
-                fieldKey={row.fieldKey}
-                item={row.item}
-                readOnly={readOnly}
-                onReviewed={onReviewed}
-              />
-            ) : (
-              <tr key={row.fieldKey} className="row-pending row-gap">
-                <th scope="row">{humanize(row.fieldKey)}</th>
-                <td data-label="Value">
-                  <span className="gap-label">No value</span>
-                  <span className="gap-reason">Not returned by the extraction</span>
-                </td>
-                <td data-label="Evidence">
-                  <span className="muted">No quote</span>
-                </td>
-                <td data-label="Review" />
-              </tr>
-            ),
-          )}
-        </tbody>
-      </table>
     </section>
   );
 }
 
-function ValueRow(props: { fieldKey: string; item: ValueItem; readOnly: boolean; onReviewed: () => void }) {
-  const { fieldKey, item, readOnly, onReviewed } = props;
+function DocumentText(props: {
+  versionNumber: number;
+  text: string;
+  range: { start: number; end: number } | null;
+  activeId: number | null;
+}) {
+  const { versionNumber, text, range, activeId } = props;
+  const box = useRef<HTMLPreElement>(null);
+  const mark = useRef<HTMLElement>(null);
+  const [before, match, after] = splitAt(text, range);
+
+  // Scrolls the panel only: scrollIntoView would also scroll the page and move the row just clicked.
+  // Keyed on the id, since polling rebuilds `range` every few seconds.
+  useEffect(() => {
+    if (!box.current || !mark.current) return;
+    const b = box.current.getBoundingClientRect();
+    const m = mark.current.getBoundingClientRect();
+    box.current.scrollBy({ top: m.top + m.height / 2 - (b.top + b.height / 2) });
+  }, [activeId]);
+
+  return (
+    <aside className="doc-text" aria-labelledby="doc-text-title">
+      <h2 id="doc-text-title">Text of version {versionNumber}</h2>
+      <p className="muted">Click a quote to highlight its passage here.</p>
+      <pre ref={box} tabIndex={0}>
+        {before}
+        {match && <mark ref={mark}>{match}</mark>}
+        {after}
+      </pre>
+    </aside>
+  );
+}
+
+function ValueRow(props: {
+  fieldKey: string;
+  item: ValueItem;
+  text: string | null;
+  active: boolean;
+  onSelect: (id: number) => void;
+  readOnly: boolean;
+  onReviewed: () => void;
+}) {
+  const { fieldKey, item, text, active, onSelect, readOnly, onReviewed } = props;
   const { state, gap } = displayState(item);
   const corrected = item.review?.action === "correct" ? item.review.correctedValue : null;
   const previous = previousShown(item);
+  const quote = quoteView(item, text);
+  const quoteClass = quote?.rejected ? "quote quote-rejected" : "quote";
 
   return (
-    <tr className={gap ? `row-${state} row-gap` : `row-${state}`}>
+    <tr className={`row-${state}${gap ? " row-gap" : ""}${active ? " row-active" : ""}`}>
       <th scope="row">{humanize(fieldKey)}</th>
       <td data-label="Value">
         {corrected !== null ? (
@@ -241,11 +298,20 @@ function ValueRow(props: { fieldKey: string; item: ValueItem; readOnly: boolean;
         )}
       </td>
       <td data-label="Evidence">
-        {!gap && item.evidenceQuote ? (
-          <blockquote className="quote">{item.evidenceQuote}</blockquote>
-        ) : (
+        {quote?.rejected && <span className="quote-label">Rejected quote</span>}
+        {!quote ? (
           <span className="muted">No quote</span>
+        ) : quote.range ? (
+          <button type="button" className={quoteClass} aria-pressed={active} onClick={() => onSelect(item.id)}>
+            <span className="visually-hidden">
+              {`Highlight the ${quote.rejected ? "rejected " : ""}${humanize(fieldKey)} quote in the document text: `}
+            </span>
+            {quote.quote}
+          </button>
+        ) : (
+          <blockquote className={quoteClass}>{quote.quote}</blockquote>
         )}
+        {quote?.notFound && <span className="gap-reason">Not found in the document</span>}
         {previous && previous.value !== null && previous.evidenceQuote && (
           <div className="previous">
             v{previous.versionNumber} quote

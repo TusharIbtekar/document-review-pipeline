@@ -94,11 +94,12 @@ test("getDocument returns the newest extracted version's values and names that v
   expect(doc.currentVersion).toMatchObject({ number: 2, status: "queued" });
   expect(doc.versions.map((v) => v.number)).toEqual([1, 2]);
   expect(doc.values!.versionNumber).toBe(1);
+  expect(doc.values!.text).toBe("x");
   expect(doc.values!.items.map((v) => v.fieldKey)).toEqual(["invoice_number", "due_date"]);
   expect(doc.values!.items[1]).toMatchObject({ value: null, gapReason: "not found" });
 
   const v2view = (await getDocument(db, documentId, 2))!;
-  expect(v2view.values).toEqual({ versionNumber: 2, items: [] });
+  expect(v2view.values).toEqual({ versionNumber: 2, text: null, items: [] });
   expect(await getDocument(db, "missing")).toBeNull();
 });
 

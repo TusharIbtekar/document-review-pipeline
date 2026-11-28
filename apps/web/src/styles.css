@@ -410,6 +410,83 @@ tbody th {
   overflow-wrap: anywhere;
 }
 
+.quote-label {
+  display: block;
+  margin-bottom: 4px;
+  color: var(--text-2);
+  font-size: 12px;
+  line-height: 16px;
+  font-weight: 500;
+}
+
+.quote-rejected {
+  border-style: dashed;
+  color: var(--text-2);
+  background: transparent;
+  box-shadow: none;
+}
+
+.row-active {
+  background: rgba(36, 72, 154, 0.04);
+}
+
+main:has(.with-text) {
+  max-width: 1360px;
+}
+
+.with-text {
+  display: grid;
+  grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+  gap: 0 32px;
+  align-items: start;
+}
+
+.with-text td:nth-child(2) {
+  width: 20%;
+}
+
+.with-text td:nth-child(4) {
+  width: 26%;
+}
+
+.doc-text {
+  position: sticky;
+  top: 0;
+  display: flex;
+  flex-direction: column;
+  max-height: 100vh;
+  padding-bottom: 16px;
+  box-sizing: border-box;
+}
+
+.doc-text p {
+  margin: -8px 0 12px;
+  font-size: 13px;
+}
+
+.doc-text pre {
+  min-height: 0;
+  margin: 0;
+  padding: 16px;
+  overflow: auto;
+  border: 1px solid var(--paper-line);
+  border-radius: 8px;
+  color: var(--paper-ink);
+  background: var(--paper);
+  box-shadow: 0 1px 2px rgba(92, 70, 32, 0.06);
+  font-family: var(--mono);
+  font-size: 13px;
+  line-height: 20px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.doc-text mark {
+  color: inherit;
+  background: rgba(36, 72, 154, 0.14);
+  box-shadow: inset 0 -2px 0 var(--accent);
+}
+
 .struck {
   color: var(--muted);
   text-decoration: line-through;
@@ -484,6 +561,7 @@ button,
   background: var(--card);
   font: inherit;
   font-weight: 500;
+  white-space: nowrap;
   cursor: pointer;
   transition:
     background-color 140ms var(--ease),
@@ -534,6 +612,28 @@ button.primary:hover:not(:disabled) {
 button:disabled {
   cursor: default;
   opacity: 0.5;
+}
+
+button.quote {
+  display: block;
+  width: 100%;
+  height: auto;
+  font-weight: 400;
+  text-align: left;
+}
+
+button.quote:hover:not(:disabled) {
+  background: var(--paper);
+  border-color: rgba(92, 70, 32, 0.4);
+}
+
+button.quote:active:not(:disabled) {
+  transform: none;
+}
+
+button.quote[aria-pressed="true"] {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 1px var(--accent);
 }
 
 @media (max-width: 720px) {
@@ -603,5 +703,14 @@ button:disabled {
   .doc-header,
   .version-upload {
     align-items: flex-start;
+  }
+
+  .with-text {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .doc-text {
+    position: static;
+    max-height: 70vh;
   }
 }

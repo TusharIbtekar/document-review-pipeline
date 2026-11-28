@@ -34,7 +34,7 @@ export interface DocumentView {
   title: string;
   currentVersion: VersionSummary;
   versions: VersionSummary[];
-  values: { versionNumber: number; items: ValueView[] } | null;
+  values: { versionNumber: number; text: string | null; items: ValueView[] } | null;
 }
 
 function toReview(
@@ -152,6 +152,8 @@ export async function getDocument(
 
   let values: DocumentView["values"] = null;
   if (source) {
+    const [version] = await db.execute<{ parsed_text: string | null }>(sql`
+      select parsed_text from document_versions where id = ${source.id}`);
     const items = await db.execute<{
       id: number;
       field_key: string;
@@ -196,6 +198,7 @@ export async function getDocument(
       where ev.version_id = ${source.id} order by ev.id`);
     values = {
       versionNumber: source.number,
+      text: version!.parsed_text,
       items: items.map((r) => ({
         id: Number(r.id),
         fieldKey: r.field_key,

@@ -9,7 +9,9 @@ import {
   pollDelay,
   previousShown,
   progressText,
+  quoteView,
   shouldPoll,
+  splitAt,
   stateLabel,
   statusLabel,
   valueRows,
@@ -264,5 +266,62 @@ describe("pollDelay", () => {
   it("polls fast while something is in progress and slowly when idle, never stopping", () => {
     expect(pollDelay(true)).toBe(2_000);
     expect(pollDelay(false)).toBe(15_000);
+  });
+});
+
+describe("quoteView", () => {
+  const text = "Due Date: 2025-11-13\nTotal Due:      $6,126.45";
+
+  it("locates an accepted quote in the version's text", () => {
+    const view = quoteView(itemWith("total_amount", { evidenceQuote: "Total Due: $6,126.45" }), text);
+    expect(view).toMatchObject({ quote: "Total Due: $6,126.45", rejected: false, notFound: false });
+    expect(text.slice(view!.range!.start, view!.range!.end)).toBe("Total Due:      $6,126.45");
+  });
+
+  it("marks a gap's quote as rejected, and locates it when it is in the text", () => {
+    const view = quoteView(itemWith("due_date", { ...gap, evidenceQuote: "Due Date: 2025-11-13" }), text);
+    expect(view).toEqual({
+      quote: "Due Date: 2025-11-13",
+      rejected: true,
+      range: { start: 0, end: 20 },
+      notFound: false,
+    });
+  });
+
+  it("says a rejected quote that is not in the text is not found, with nothing to highlight", () => {
+    const view = quoteView(itemWith("due_date", { ...gap, evidenceQuote: "Due: 2025-11-14" }), text);
+    expect(view).toMatchObject({ rejected: true, range: null, notFound: true });
+  });
+
+  it("claims nothing about the text when there is none", () => {
+    expect(quoteView(itemWith("f", { evidenceQuote: "fake" }), null)).toEqual({
+      quote: "fake",
+      rejected: false,
+      range: null,
+      notFound: false,
+    });
+    expect(quoteView(itemWith("f", { ...gap, evidenceQuote: "Due: 2025-11-14" }), null)).toMatchObject({
+      rejected: true,
+      notFound: false,
+    });
+  });
+
+  it("has nothing to show for a value without a quote", () => {
+    expect(quoteView(itemWith("f", gap), text)).toBeNull();
+    expect(quoteView(itemWith("f", { evidenceQuote: "" }), text)).toBeNull();
+  });
+});
+
+describe("splitAt", () => {
+  it("splits the text around a range, keeping the original whitespace", () => {
+    expect(splitAt("Subtotal\nTotal Due:   $5\nEnd", { start: 9, end: 24 })).toEqual([
+      "Subtotal\n",
+      "Total Due:   $5",
+      "\nEnd",
+    ]);
+  });
+
+  it("returns the whole text before an empty match when there is no range", () => {
+    expect(splitAt("Total Due: $5", null)).toEqual(["Total Due: $5", "", ""]);
   });
 });
