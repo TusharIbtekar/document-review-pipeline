@@ -80,7 +80,7 @@ export async function completeVersion(
           from extracted_values ev
           left join lateral (
             select id from reviews where value_id = ev.id
-            order by created_at desc, id desc limit 1
+            order by id desc limit 1
           ) r on true
           where ev.version_id = (
             select id from document_versions

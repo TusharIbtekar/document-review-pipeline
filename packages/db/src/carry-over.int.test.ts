@@ -95,7 +95,7 @@ async function state(versionId: number): Promise<Record<string, Row>> {
            r.origin, r.action, r.corrected_value, r.note, r.source_review_id
     from extracted_values ev
     left join lateral (
-      select * from reviews where value_id = ev.id order by created_at desc, id desc limit 1
+      select * from reviews where value_id = ev.id order by id desc limit 1
     ) r on true
     where ev.version_id = ${versionId}`);
   return Object.fromEntries(

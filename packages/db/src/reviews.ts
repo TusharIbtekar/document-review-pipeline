@@ -24,11 +24,13 @@ export type ReviewInput =
   | { action: "correct"; correctedValue: string; note: string | null };
 
 // Joins `r`, the current review (decisions.md section 3) of the value aliased `ev` in the caller's query.
+// Highest id, not newest created_at: ids are assigned under the document lock, created_at is each
+// transaction's start time, so two concurrent reviews can be saved in one order and timestamped in the other.
 export const currentReviewJoin = sql`
   left join lateral (
     select id, action, corrected_value, note, origin, created_at from reviews
     where value_id = ev.id
-    order by created_at desc, id desc
+    order by id desc
     limit 1
   ) r on true`;
 

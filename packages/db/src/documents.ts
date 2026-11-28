@@ -192,7 +192,7 @@ export async function getDocument(
       left join lateral (
         select id, action, corrected_value, note, origin, created_at from reviews
         where value_id = pv.id
-        order by created_at desc, id desc
+        order by id desc
         limit 1
       ) pr on true
       where ev.version_id = ${source.id} order by ev.id`);

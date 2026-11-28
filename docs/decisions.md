@@ -40,7 +40,7 @@ API and worker are separate apps so killing the worker mid-extraction (the resta
 
 Postgres is the system of record. Redis only holds BullMQ coordination state and can be flushed at any time.
 
-All primary keys are `bigserial` except `documents.id`. Sequential ids make `(created_at, id)` a real order; `now()` is identical for every row in a transaction, so `created_at` alone ties.
+All primary keys are `bigserial` except `documents.id`. Sequential ids give a real order where one is needed. `created_at` is not one: `now()` is the transaction's start time, identical for every row in a transaction and possibly earlier than a row committed before it.
 
 ### documents
 
@@ -115,7 +115,7 @@ Debugging record of every LLM call, including runs whose result was discarded be
 | source_review_id | FK `reviews.id`; for carried-over rows, the review it was copied from directly (a v3 carry-over points at the v2 carried-over row, not the original human review) |
 | created_at       | |
 
-Current review for a value = latest row for that `value_id` by `created_at`, `id` as tiebreaker.
+Current review for a value = the row with the highest `id` for that `value_id`. Reviews are written under the document lock, so ids follow the order they were saved. `created_at` is each transaction's start time: two concurrent reviews can be saved in one order and timestamped in the other, so it is for display only.
 
 Carry-over writes a new `reviews` row with `origin = carried_over` on the new version's value, pointing at the old review via `source_review_id`. The old version's reviews are untouched.
 
