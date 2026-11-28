@@ -159,6 +159,14 @@ tbody th {
   color: var(--positive);
 }
 
+.state-corrected {
+  color: var(--accent);
+}
+
+.state-carried_over {
+  color: var(--muted);
+}
+
 .progress-pending {
   color: var(--accent);
   font-weight: 500;
