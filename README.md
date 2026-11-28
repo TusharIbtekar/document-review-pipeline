@@ -96,25 +96,69 @@ A correction never replaces the extracted value; it sits beside it in `reviews`.
 
 ## How extraction is coordinated
 
-**Postgres decides; Redis only carries wake-up calls.** Every job in Redis is just "look at version N" (job id `version-N`), and a worker does nothing until Postgres agrees.
+**Postgres decides; Redis only carries wake-up calls.** A job is just "look at version N" (id `version-N`), and a worker acts only when Postgres agrees.
 
-1. **Upload.** The API commits the version as `queued`, then enqueues without waiting on Redis. If Redis is down, the upload still returns 201.
-2. **Claim.** A single `UPDATE ... RETURNING` moves the version to `extracting`. It sets a fresh claim token and a 60-second lease and counts the attempt. It only succeeds if the version is `queued` (or its lease has expired) and no earlier version of the same document is still `queued` or `extracting`.
-3. **Heartbeat.** While the model runs, the worker extends the lease every 20 seconds, fenced on its token. If the token no longer matches, another worker has taken over: the extraction is aborted.
-4. **Finish.** One transaction locks the document row, sets `extracted` only if the claim token still matches, and inserts the values and carried-over reviews. A failure sets `failed` with a reason, fenced the same way.
-5. **Sweep.** On boot and every 30 seconds the worker re-enqueues every version that is `queued`, or `extracting` with an expired lease. After 3 attempts a version is marked `failed` instead.
+```mermaid
+flowchart LR
+    browser["Browser"] --> web["web<br/>React + vite preview"]
+    web -- "/api proxy" --> api["api<br/>Fastify"]
+    api -- "write version, read, review" --> pg[("Postgres<br/>system of record")]
+    api -- "enqueue version-N" --> redis[("Redis<br/>BullMQ jobs only")]
+    redis -- "job" --> worker["worker<br/>BullMQ + sweeper"]
+    worker -- "claim, heartbeat, fenced save" --> pg
+    worker -- "re-enqueue stranded versions" --> redis
+    worker -- "extract fields" --> claude["Claude Haiku 5.5"]
+```
+
+```mermaid
+sequenceDiagram
+    participant U as Reviewer
+    participant A as api
+    participant P as Postgres
+    participant R as Redis
+    participant W as worker
+    participant C as Claude
+    U->>A: POST /documents (PDF)
+    A->>P: insert version, status queued
+    A-->>U: 201 (never waits on Redis)
+    A-)R: enqueue version-N
+    R-)W: job version-N
+    W->>P: claim: UPDATE ... RETURNING<br/>new token, 60s lease, attempt + 1
+    W->>W: parse PDF text
+    W->>C: forced strict tool call
+    Note over W,P: heartbeat extends the lease every 20s, fenced on the token
+    C-->>W: value, quote, not-found reason per field
+    W->>W: quote in this version's text? value in its quote? else a gap
+    W->>P: one transaction: lock document,<br/>set extracted if the token still matches,<br/>insert values and carried-over reviews
+    W->>P: log run (prompt, raw response)
+    W-)R: enqueue the document's next queued version
+```
+
+```mermaid
+stateDiagram-v2
+    [*] --> queued: upload or new version
+    queued --> extracting: claim, once no earlier version is busy
+    extracting --> extracted: fenced save
+    extracting --> failed: error, or save keeps failing
+    extracting --> stalled: worker died, lease expired
+    stalled --> extracting: sweeper, new claim
+    stalled --> failed: 3 claims without finishing
+    failed --> queued: Retry
+    extracted --> [*]
+    note right of stalled: still extracting in Postgres, shown as Stalled
+```
 
 | What fails | What happens |
 | --- | --- |
-| Redis down at upload | 201 anyway; the sweeper enqueues the version once Redis is back. |
-| Postgres down at upload | The API answers 500 at once with a generic error (the SQL stays in the API log) and writes nothing. Uploads work again as soon as Postgres is back; tested. |
-| Postgres down mid-extraction | The finished extraction can't be saved and the heartbeat stops, so once the lease expires the version shows as stalled. When Postgres returns, the sweeper hands it on and it is extracted again. In a test with a 30-second fake extraction, it reached `extracted` about 70 seconds after Postgres came back, with nothing lost or duplicated. |
-| `FLUSHALL`, then restart | Nothing lost: values, reviews and statuses are in Postgres. The sweeper re-enqueues anything mid-flight. In a run with a 30-second fake extraction, 31 existing values were untouched and the stranded version finished 91 seconds after the restart. |
-| Worker killed mid-extraction | The lease expires, the UI shows the version as stalled, and it is reclaimed; same 91 seconds in the test. Note that Docker treats `docker kill` as a manual stop, so a killed container has to be started again (`docker compose up -d`). For crashes, the api, worker and web services have `restart: unless-stopped`. |
-| Saving a result fails | The save is retried up to 3 times over about 4 seconds with the same model answer, so a database blip never costs a second LLM call. If it keeps failing, the run is logged with its prompt and response, and the version is `failed` with the database's reason and a Retry button. If Postgres is down entirely, it falls back to the lease and the sweeper (row above). |
-| Two workers on one version | Only the current claim token can write. The other worker's result is discarded and logged as a stale run. |
-| LLM error, timeout or refusal | `failed` with the reason, plus a logged run with the prompt. Retry with `POST /versions/:id/retry`, or the Retry button. |
-| Same version extracted twice | The claim lets one run through, the fenced write lets one commit, and the unique constraint backs both. |
+| Redis down at upload | 201 anyway; the sweeper enqueues it once Redis is back |
+| `FLUSHALL`, then restart | Nothing lost; the sweeper re-enqueues from Postgres. Tested: 31 values untouched, done 91s after the restart |
+| Worker killed | Lease expires, shown as stalled, reclaimed. Tested: 91s. Docker counts `docker kill` as a manual stop, so start the container again |
+| Postgres down at upload | 500 with a generic error, nothing written, fine once it's back. Tested |
+| Postgres down mid-extraction | Stalled once the lease expires, re-extracted when Postgres returns. Tested: done 70s after it came back |
+| Save fails | Retried 3 times with the same model answer, then `failed` with the database's reason and a Retry button |
+| LLM error, timeout or refusal | `failed` with the reason, run logged, Retry |
+| Two workers on one version | Only the current claim token can write; the other result is logged as stale |
+| Same version extracted twice | Claim, fenced write and a unique constraint each stop it |
 
 ## Decisions the brief left open
 
