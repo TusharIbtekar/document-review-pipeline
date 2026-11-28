@@ -22,6 +22,8 @@ Open http://localhost:5173. The API is on http://localhost:3000.
 3. On the same page, upload `fixtures/documents/invoice-001.v2.pdf` as a new version. When it finishes, three reviews are marked carried over and exactly two values (due date and total) are back to pending, each showing the version 1 value and review beside it.
 4. Open the market report: `median_household_income` is a gap, because the report never states it.
 
+**Older versions** stay viewable after a new one exists. On the document page, the Versions list has a "View read-only" link for each older version (`#/documents/<id>?version=N`). It shows that version's values, quotes and reviews as they were, with no review actions. The API equivalent is `GET /documents/<id>?version=N`.
+
 **Without an API key** the documents end up `failed` with "ANTHROPIC_API_KEY is not set". Add the key, run `docker compose up -d` so the worker sees it, and press Retry. `FAKE_LLM=1 FAKE_LLM_DELAY_MS=30000 docker compose up` swaps the model for a slow fake that never calls the API; it exists to exercise the restart and flush behaviour, not to demo carry-over.
 
 **Tests**
@@ -34,6 +36,26 @@ pnpm test:integration                           # runs against a separate drp_te
 ```
 
 No test calls the real LLM API. A husky pre-commit hook (installed by `pnpm install`) refuses a staged `.env` or Anthropic key, then runs lint, typecheck and the unit tests.
+
+## Try the failure cases
+
+The integration tests cover each of these (`pnpm test:integration`; the recovery tests are in `apps/worker/src/recovery.int.test.ts`). To watch them on the running stack, switch the worker to the fake extractor, so there is time to act and nothing calls the API:
+
+```sh
+FAKE_LLM=1 FAKE_LLM_DELAY_MS=30000 docker compose up -d --build
+curl -s -F type=invoice -F file=@fixtures/documents/invoice-001.pdf localhost:3000/documents
+# note documentId and versionId, then watch it go queued -> extracting -> extracted:
+curl -s localhost:3000/documents/<documentId>
+```
+
+| Case | While the version is `extracting` | Expect |
+| --- | --- | --- |
+| Worker killed | `docker compose kill worker`, then `docker compose up -d worker` | `extracted` about 90 seconds later (the 60-second lease expires, then the 30-second fake run) |
+| Redis flushed | `docker compose exec redis redis-cli FLUSHALL`, then `docker compose restart` | the same, and every existing value and review is still there |
+| New version mid-extraction | `curl -s -F file=@fixtures/documents/invoice-001.v2.pdf localhost:3000/documents/<documentId>/versions` | 201 and `queued`; it starts as soon as the earlier version settles |
+| Extraction error | `FAKE_LLM=1 FAKE_LLM_FAIL=1 docker compose up -d worker`, then upload | `failed` with "fake LLM failure"; after `FAKE_LLM=1 docker compose up -d worker`, `curl -X POST localhost:3000/versions/<versionId>/retry` (or the Retry button) brings it to `extracted` |
+
+`docker compose up -d` without `FAKE_LLM` puts the real extractor back.
 
 ## Layout
 
@@ -103,6 +125,26 @@ Each is argued in [docs/decisions.md](docs/decisions.md); the short version:
 - **The model.** Claude Haiku 5.5 with one forced, strict tool whose schema is built from `expected-fields.json`, so every field comes back as value, evidence and not-found reason. Thinking is off; a one-page extraction does not need it. The model is told to copy values exactly; normalization happens afterwards in code.
 - **No automatic retries in the worker.** The SDK retries transient API errors. Anything else becomes a visible `failed` with a Retry button, rather than a silent loop.
 - **PDFs are stored in Postgres** (`bytea`): one system of record, at this size.
+
+## The model on the fixtures
+
+All three seeded fixtures and the revised invoice were run through Claude Haiku 5.5 (`claude-haiku-5-5`), with thinking off and one forced, strict tool:
+
+- **Invoice, lease and market report:** every field came back with a verbatim quote, including quotes that span line breaks. The report's `median_household_income` came back as a gap with the reason "The document does not state median household income." The report took about 6 seconds.
+- **Invoice v1 to v2, three runs:** each time, exactly `due_date` and `total_amount` went back to pending and the other three reviews carried over, the vendor-name correction included.
+- **The lease's `term_months`** is written "twenty-four (24)" in the document; the normalizer takes the digits, so it is stored as `24`.
+- **The first real request failed:** the API allows at most 16 nullable properties in a strict tool schema, and the report's 6 fields needed 18. Each field is now three plain strings, with `""` for "not found", and a unit test keeps unions out of the schema.
+
+## How this was built with Claude Code
+
+I built this with Claude Code (Claude Opus 5.5 for most of the build, Claude Fable 5.2 for the planning step). 
+
+- **Designed first** Made the system design on paper first. Shared the decision with Claude to evaluate the ideas.
+- **I made the decisions; Claude asked.** Before any code, Claude interviewed me in rounds about the schema, the queue, carry-over and failure handling. Those answers became [docs/decisions.md](docs/decisions.md), and [docs/plan.md](docs/plan.md) turned the brief into a testable checklist and an order of slices.
+- **One slice at a time, a commit per step.** Each slice came with its tests (failure cases first), and every step is its own commit, so each can be reviewed on its own. [CLAUDE.md](CLAUDE.md) holds the rules it worked under: `decisions.md` is the source of truth, a test is never changed just to make it pass, a new dependency needs my OK, no secrets.
+- **Parallel work in isolated worktrees.** Pieces that didn't depend on each other (the pure `core` logic, the review API, the three UI slices) went to subagents in separate git worktrees. The main session reviewed and merged each one.
+- **Checks on the real stack,** not just the tests: killing the worker and flushing Redis mid-extraction, plain `docker compose up` on a fresh clone, and the real model on every fixture.
+- **Guardrails that stay:** the pre-commit hook, and three agents in `.claude/agents/`: `code-reviewer` (checks a diff against the decisions), `qa` (runs the checklist), and `submission-evaluator` (grades the project against the brief).
 
 ## What I cut, and what I would do next
 
