@@ -1,4 +1,4 @@
-import { completeVersion, connect, createDocument, type Db, getDocument } from "@drp/db";
+import { completeVersion, connect, createDocument, createVersion, type Db, getDocument } from "@drp/db";
 import { prepareTestDatabase, resetTestDatabase } from "@drp/db/testing";
 import { afterAll, beforeAll, beforeEach, expect, test } from "vitest";
 import { type Extraction, type Extractor, fakeExtractor } from "./extract.js";
@@ -65,4 +65,31 @@ test("a save that keeps failing ends failed with the database's reason, the run 
   expect(await runs(versionId)).toEqual([
     { prompt: "the prompt", raw_response: "the raw response", error: doc.currentVersion.lastError },
   ]);
+});
+
+const logDown = () => Promise.reject(new Error("connection terminated unexpectedly"));
+
+test("a run log that can't be written doesn't stop an extraction error from failing the version", async () => {
+  const { documentId, versionId } = await createDocument(db, { type: "invoice", title: "t", pdf });
+  const outcome = await processVersion(
+    { db, extract: fakeExtractor(0, { fail: true }), record: logDown, saveRetryMs: [5, 5] },
+    versionId,
+  );
+  expect(outcome).toBe("failed");
+  expect((await getDocument(db, documentId))!.currentVersion).toMatchObject({
+    status: "failed",
+    lastError: "fake LLM failure (FAKE_LLM_FAIL=1)",
+  });
+});
+
+test("a run log that can't be written after a save still counts as extracted and enqueues the next version", async () => {
+  const { documentId, versionId } = await createDocument(db, { type: "invoice", title: "t", pdf });
+  const next = (await createVersion(db, documentId, pdf))!.versionId;
+  const enqueued: number[] = [];
+  const outcome = await processVersion(
+    { db, extract: fakeExtractor(0), record: logDown, enqueue: (id) => Promise.resolve(void enqueued.push(id)) },
+    versionId,
+  );
+  expect(outcome).toBe("extracted");
+  expect(enqueued).toEqual([next]);
 });

@@ -26,6 +26,7 @@ export interface ProcessDeps {
   save?: typeof completeVersion;
   saveRetryMs?: number[];
   shutdown?: AbortSignal;
+  record?: typeof recordRun;
 }
 
 // Driver errors wrap the SQL and its parameters; the database's own message is the part worth showing.
@@ -62,7 +63,14 @@ export async function processVersion(deps: ProcessDeps, versionId: number): Prom
 }
 
 async function runClaim(deps: ProcessDeps, claim: Claim): Promise<Outcome> {
-  const { db, extract, heartbeatMs = 10_000, save = completeVersion, saveRetryMs = [1_000, 3_000] } = deps;
+  const {
+    db,
+    extract,
+    heartbeatMs = 10_000,
+    save = completeVersion,
+    saveRetryMs = [1_000, 3_000],
+    record = recordRun,
+  } = deps;
 
   const lost = new AbortController();
   const heartbeat = setInterval(() => {
@@ -71,13 +79,16 @@ async function runClaim(deps: ProcessDeps, claim: Claim): Promise<Outcome> {
       () => {},
     );
   }, heartbeatMs);
+  // The run log is for debugging: failing to write it must never skip the state change that follows.
   const log = (run: Partial<Extraction>, error: string | null) =>
-    recordRun(db, {
+    record(db, {
       versionId: claim.versionId,
       attempt: claim.attempt,
       prompt: run.prompt ?? null,
       rawResponse: run.rawResponse ?? null,
       error,
+    }).catch((err: unknown) => {
+      console.error(`version ${claim.versionId}: could not write the run log: ${dbErrorText(err)}`);
     });
 
   try {
@@ -105,7 +116,7 @@ async function runClaim(deps: ProcessDeps, claim: Claim): Promise<Outcome> {
       completed = await saveWithRetry(save, [db, claim, result], saveRetryMs);
     } catch (err) {
       const message = `could not save the extraction: ${dbErrorText(err)}`;
-      await log(result, message).catch(() => {});
+      await log(result, message);
       let failed: boolean;
       try {
         failed = await failVersion(db, claim, message);
