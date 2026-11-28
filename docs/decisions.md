@@ -28,8 +28,8 @@ packages/
   db/         Drizzle schema, migrations, seed (fixtures v1), raw SQL query functions, including the
               claim, the fenced completion and carry-over (one transaction, using core's rule).
   core/       Pure logic: field definitions per doc type, text normalization, evidence validation,
-              per-type value normalization, carry-over comparison, and the API response types
-              (built by db, read by web).
+              per-type value normalization, carry-over comparison, the API response types
+              (built by db, read by web), and the queue name and job ids shared by api and worker.
               No I/O, so it is the cheapest place to test what is most likely to break.
 ```
 
@@ -50,6 +50,7 @@ All primary keys are `bigserial` except `documents.id`. Sequential ids give a re
 | id     | text PK (fixture ids are strings like `doc-invoice-001`) |
 | type   | `invoice` / `lease` / `market_report` |
 | title  | |
+| created_at | Display order only: the list sorts by it, ties broken by `id`. Each upload is its own transaction, so the caveat above doesn't bite |
 
 Current version = highest `version_number` in `document_versions`. Not stored on `documents`.
 
@@ -69,6 +70,7 @@ The document row is also the lock that serializes carry-over and reviews (sectio
 | last_error       | User-visible failure reason |
 | lease_expires_at | Set on claim, extended by heartbeat; an expired lease on an `extracting` row means the worker died |
 | claim_token      | Random token set on claim. Every write the worker makes for this claim is fenced on it (section 5) |
+| created_at       | |
 
 `UNIQUE (document_id, version_number)`: old versions stay queryable, so versions are rows, never overwritten.
 

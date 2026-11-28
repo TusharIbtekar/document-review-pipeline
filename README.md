@@ -69,7 +69,8 @@ apps/worker    BullMQ worker: PDF parsing, the Claude call, evidence checks, rec
 apps/web       React + Vite review UI, served by vite preview with an /api proxy.
 packages/db    Drizzle schema and migrations, seed, and every SQL query (raw SQL via the sql template).
 packages/core  Pure logic with no I/O: field definitions, whitespace and value normalization,
-               the evidence check, the "unchanged" rule, and the API response types the UI reads.
+               the evidence check, the "unchanged" rule, the API response types the UI reads,
+               and the queue name and job ids shared by api and worker.
 ```
 
 Why these boundaries:
@@ -220,7 +221,7 @@ I built this with Claude Code (Claude Opus 5.5 for most of the build, Claude Fab
 - **One slice at a time, a commit per step.** Each slice came with its tests (failure cases first), and every step is its own commit, so each can be reviewed on its own. [CLAUDE.md](CLAUDE.md) holds the rules it worked under: `decisions.md` is the source of truth, a test is never changed just to make it pass, a new dependency needs my OK, no secrets.
 - **Reviewed every diff, and the reviews changed the code.** Questions I raised while reading changes, each of which became a fix with tests: what happens when saving a result fails (now retried, then `failed` with a Retry button); what a correction that doesn't parse does (now a 400 with the expected format); whether shutdown needs a grace period (in-flight claims are now handed back, fenced on the claim token); whether picking the current review by `created_at` can misorder two concurrent reviews (it could; reviews are now ordered by id); and whether fake mode skipped too much (it now runs the real pipeline with a stand-in model). Running the real model caught two things the mocked tests couldn't (see The model on the fixtures).
 - **Parallel work in isolated worktrees.** Pieces that didn't depend on each other (the pure `core` logic, the review API, the three UI slices) went to subagents in separate git worktrees. The main session reviewed and merged each one.
-- **Checks on the real stack,** not just the tests: killing the worker and flushing Redis mid-extraction, plain `docker compose up` on a fresh clone, and the real model on every fixture.
+- **Checks on the real stack,** not just the tests: killing the worker and flushing Redis mid-extraction, plain `docker compose up` on a fresh clone (at `149f4f2`, not yet repeated at the final commit), and the real model on every fixture.
 - **Guardrails that stay:** the pre-commit hook, and three agents in `.claude/agents/`: `code-reviewer` (checks a diff against the decisions), `qa` (runs the checklist), and `submission-evaluator` (grades the project against the brief).
 
 ## What I cut, and what I would do next
