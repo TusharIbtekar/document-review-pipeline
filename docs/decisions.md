@@ -28,7 +28,8 @@ packages/
   db/         Drizzle schema, migrations, seed (fixtures v1), raw SQL query functions, including the
               claim, the fenced completion and carry-over (one transaction, using core's rule).
   core/       Pure logic: field definitions per doc type, text normalization, evidence validation,
-              per-type value normalization, carry-over comparison.
+              per-type value normalization, carry-over comparison, and the API response types
+              (built by db, read by web).
               No I/O, so it is the cheapest place to test what is most likely to break.
 ```
 

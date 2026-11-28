@@ -69,7 +69,7 @@ apps/worker    BullMQ worker: PDF parsing, the Claude call, evidence checks, rec
 apps/web       React + Vite review UI, served by vite preview with an /api proxy.
 packages/db    Drizzle schema and migrations, seed, and every SQL query (raw SQL via the sql template).
 packages/core  Pure logic with no I/O: field definitions, whitespace and value normalization,
-               the evidence check and the "unchanged" rule.
+               the evidence check, the "unchanged" rule, and the API response types the UI reads.
 ```
 
 Why these boundaries:
