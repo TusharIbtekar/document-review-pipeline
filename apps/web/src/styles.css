@@ -164,7 +164,7 @@ tbody th {
 }
 
 .state-corrected {
-  color: var(--accent);
+  color: var(--text-2);
 }
 
 .state-carried_over {
