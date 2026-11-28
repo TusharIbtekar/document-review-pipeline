@@ -19,15 +19,14 @@ Running log of design decisions.
 
 ## 2. Monorepo layout
 
-Starting point, expected to change.
-
 ```
 apps/
   api/        Fastify HTTP API. Writes to Postgres, enqueues BullMQ jobs. Never calls the LLM.
-  worker/     BullMQ worker. PDF parse, LLM call, evidence validation, carry-over. Separate container.
+  worker/     BullMQ worker. PDF parse, LLM call, evidence validation, recovery sweeper. Separate container.
   web/        React + Vite review UI.
 packages/
-  db/         Drizzle schema, migrations, seed (fixtures v1), raw SQL query functions.
+  db/         Drizzle schema, migrations, seed (fixtures v1), raw SQL query functions, including the
+              claim, the fenced completion and carry-over (one transaction, using core's rule).
   core/       Pure logic: field definitions per doc type, text normalization, evidence validation,
               per-type value normalization, carry-over comparison.
               No I/O, so it is the cheapest place to test what is most likely to break.

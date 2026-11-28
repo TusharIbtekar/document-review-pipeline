@@ -70,7 +70,7 @@ packages/core  Pure logic with no I/O: field definitions, whitespace and value n
 
 Why these boundaries:
 
-- **API and worker are separate processes**, so killing the worker mid-extraction never takes uploads down, and the API's dependency tree has no LLM SDK in it.
+- **API and worker are separate processes**, so killing the worker mid-extraction never takes uploads down, and the API's dependency tree has no LLM SDK in it. All services are built from one Docker image for simplicity, so that separation lives in the package graph, not the image.
 - **All SQL lives in `packages/db`.** Both apps go through the same claim, completion and review functions, so the rules that keep data consistent (locks, fences, constraints) live in one place.
 - **`packages/core` holds the logic most likely to be wrong in a subtle way.** It has no I/O, so it gets the densest unit tests.
 
@@ -119,6 +119,7 @@ Each is argued in [docs/decisions.md](docs/decisions.md); the short version:
 
 - **What "unchanged" means.** A field carries its review only if the old version's evidence quote still appears in the new version's text (whitespace-normalized, case-sensitive, wherever it now sits) and the values are equal (case-insensitive for text, canonical form for dates, money and numbers). The old quote is checked against the new text, not against the new quote, because the model may pick a different span for the same value. Anything else goes back to pending. A gap never carries, but a reviewed gap shows its previous review.
 - **New version while the previous one is extracting: queue.** The upload is accepted and waits behind the earlier version, so carry-over always compares against a finished version. Rejecting loses the upload; superseding means cancelling an LLM call mid-flight for no gain at this size.
+- **What "verbatim" means.** A quote counts as evidence only if it appears in that version's parsed text once runs of whitespace are collapsed, because the PDF parser wraps lines (a real lease quote spans a line break). The match is case-sensitive, and anything else becomes a gap.
 - **Corrections live beside the value**, not in place of it (see Schema).
 - **Only the newest extracted version takes reviews.** A review racing a carry-over either lands first and is carried, or lands after and gets a 409; both take the document lock.
 - **Polling, not streaming.** The UI polls every 2 seconds, and only while something is queued or extracting. Extraction takes seconds and there is one reviewer, so a push channel would add moving parts without changing what anyone sees.
