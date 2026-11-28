@@ -1,4 +1,4 @@
-import { compareField, type DocumentType, FIELDS } from "@drp/core";
+import { compareField, type DocumentType, FIELDS, type RunView } from "@drp/core";
 import { sql } from "drizzle-orm";
 import type { Db } from "./client.js";
 
@@ -248,15 +248,6 @@ export async function retryVersion(
       where id = ${versionId}`);
     return "queued";
   });
-}
-
-export interface RunView {
-  id: number;
-  attempt: number;
-  createdAt: string;
-  error: string | null;
-  prompt: string | null;
-  rawResponse: string | null;
 }
 
 export async function listRuns(db: Db, versionId: number): Promise<RunView[] | null> {

@@ -1,13 +1,11 @@
+import type { DocumentView, Progress, ReviewView } from "@drp/core";
 import {
   claimVersion,
   completeVersion,
   connect,
   createDocument,
   type Db,
-  type DocumentView,
   listDocuments,
-  type Progress,
-  type ReviewView,
   type ValueInput,
 } from "@drp/db";
 import { prepareTestDatabase, resetTestDatabase } from "@drp/db/testing";

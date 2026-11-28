@@ -1,63 +1,17 @@
+import type { ReviewView, RunView } from "@drp/core";
 import { useEffect, useState } from "react";
 import { pollDelay } from "./logic";
 
-export type Status = "queued" | "extracting" | "extracted" | "failed";
-
-export interface Version {
-  id: number;
-  number: number;
-  status: Status;
-  lastError: string | null;
-  stalled: boolean;
-}
-
-export interface DocumentSummary {
-  id: string;
-  type: string;
-  title: string;
-  currentVersion: Version;
-}
-
-export interface Progress {
-  versionNumber: number | null;
-  total: number;
-  pending: number;
-  approved: number;
-  corrected: number;
-  carriedOver: number;
-}
-
-export interface Review {
-  id: number;
-  action: "approve" | "correct";
-  correctedValue: string | null;
-  note: string | null;
-  origin: "reviewer" | "carried_over";
-  createdAt: string;
-}
-
-export interface ValueItem {
-  id: number;
-  fieldKey: string;
-  value: string | null;
-  evidenceQuote: string | null;
-  gapReason: string | null;
-  review: Review | null;
-  changed: boolean;
-  previous: {
-    versionNumber: number;
-    value: string | null;
-    evidenceQuote: string | null;
-    gapReason: string | null;
-    review: Review | null;
-  } | null;
-}
-
-export interface DocumentDetail extends DocumentSummary {
-  versions: Version[];
-  values: { versionNumber: number; text: string | null; items: ValueItem[] } | null;
-}
-
+export type {
+  DocumentListItem,
+  DocumentView as DocumentDetail,
+  Progress,
+  ReviewView as Review,
+  RunView as Run,
+  ValueView as ValueItem,
+  VersionStatus as Status,
+  VersionSummary as Version,
+} from "@drp/core";
 
 function errorText(body: unknown): string | undefined {
   if (typeof body !== "object" || body === null) return undefined;
@@ -84,22 +38,13 @@ export const uploadVersion = (documentId: string, form: FormData) =>
 export type ReviewInput = { action: "approve" } | { action: "correct"; correctedValue: string; note?: string };
 
 export const reviewValue = (valueId: number, review: ReviewInput) =>
-  request<Review>(`/values/${valueId}/review`, {
+  request<ReviewView>(`/values/${valueId}/review`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(review),
   });
 
-export interface Run {
-  id: number;
-  attempt: number;
-  createdAt: string;
-  error: string | null;
-  prompt: string | null;
-  rawResponse: string | null;
-}
-
-export const fetchRuns = (versionId: number) => request<Run[]>(`/versions/${versionId}/runs`);
+export const fetchRuns = (versionId: number) => request<RunView[]>(`/versions/${versionId}/runs`);
 
 export const retryVersion = (versionId: number) =>
   request<unknown>(`/versions/${versionId}/retry`, { method: "POST" });

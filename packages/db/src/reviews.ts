@@ -1,23 +1,6 @@
+import type { Progress, ReviewView } from "@drp/core";
 import { sql } from "drizzle-orm";
 import type { Db } from "./client.js";
-
-export interface ReviewView {
-  id: number;
-  action: "approve" | "correct";
-  correctedValue: string | null;
-  note: string | null;
-  origin: "reviewer" | "carried_over";
-  createdAt: string;
-}
-
-export interface Progress {
-  versionNumber: number | null;
-  total: number;
-  pending: number;
-  approved: number;
-  corrected: number;
-  carriedOver: number;
-}
 
 export type ReviewInput =
   | { action: "approve"; note: string | null }

@@ -1,9 +1,9 @@
 import { DOCUMENT_TYPES } from "@drp/core";
 import { type FormEvent, useState } from "react";
-import { type DocumentSummary, errorMessage, type Progress, uploadDocument, usePolled, type Version } from "./api";
+import { type DocumentListItem, errorMessage, uploadDocument, usePolled, type Version } from "./api";
 import { humanize, needsAttention, progressText, shouldPoll, statusLabel } from "./logic";
 
-const busy = (docs: (DocumentSummary & { progress: Progress })[]) => shouldPoll(docs.map((d) => d.currentVersion));
+const busy = (docs: DocumentListItem[]) => shouldPoll(docs.map((d) => d.currentVersion));
 
 export function StatusBadge({ version }: { version: Pick<Version, "status" | "stalled"> }) {
   return (

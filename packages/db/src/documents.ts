@@ -1,41 +1,8 @@
+import type { DocumentListItem, DocumentView, ReviewView, VersionSummary } from "@drp/core";
 import { sql } from "drizzle-orm";
 import { randomUUID } from "node:crypto";
 import type { Db } from "./client.js";
-import { currentReviewJoin, type Progress, progressByDocument, type ReviewView } from "./reviews.js";
-
-export interface VersionSummary {
-  id: number;
-  number: number;
-  status: "queued" | "extracting" | "extracted" | "failed";
-  lastError: string | null;
-  stalled: boolean;
-}
-
-export interface ValueView {
-  id: number;
-  fieldKey: string;
-  value: string | null;
-  evidenceQuote: string | null;
-  gapReason: string | null;
-  review: ReviewView | null;
-  changed: boolean;
-  previous: {
-    versionNumber: number;
-    value: string | null;
-    evidenceQuote: string | null;
-    gapReason: string | null;
-    review: ReviewView | null;
-  } | null;
-}
-
-export interface DocumentView {
-  id: string;
-  type: string;
-  title: string;
-  currentVersion: VersionSummary;
-  versions: VersionSummary[];
-  values: { versionNumber: number; text: string | null; items: ValueView[] } | null;
-}
+import { currentReviewJoin, progressByDocument } from "./reviews.js";
 
 function toReview(
   id: number | null,
@@ -80,9 +47,7 @@ export async function createDocument(
 
 export async function listDocuments(
   db: Db,
-): Promise<
-  { id: string; type: string; title: string; currentVersion: VersionSummary; progress: Progress }[]
-> {
+): Promise<DocumentListItem[]> {
   const rows = await db.execute<{
     id: string;
     type: string;

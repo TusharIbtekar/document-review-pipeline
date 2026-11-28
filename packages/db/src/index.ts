@@ -1,19 +1,6 @@
 export { connect, type Db, runMigrations } from "./client.js";
-export {
-  createDocument,
-  type DocumentView,
-  getDocument,
-  listDocuments,
-  type ValueView,
-  type VersionSummary,
-} from "./documents.js";
-export {
-  addReview,
-  getProgress,
-  type Progress,
-  type ReviewInput,
-  type ReviewView,
-} from "./reviews.js";
+export { createDocument, getDocument, listDocuments } from "./documents.js";
+export { addReview, getProgress, type ReviewInput } from "./reviews.js";
 export { seed } from "./seed.js";
 export {
   type Claim,
@@ -28,7 +15,6 @@ export {
   nextQueuedVersion,
   recordRun,
   releaseVersion,
-  type RunView,
   type Stranded,
   retryVersion,
   sweepStranded,
