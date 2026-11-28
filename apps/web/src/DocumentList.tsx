@@ -71,7 +71,6 @@ function UploadForm() {
 
   async function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
-    // FormData follows DOM order, which keeps `type` ahead of `file` as the API expects.
     const form = new FormData(e.currentTarget);
     setSending(true);
     setError(undefined);
