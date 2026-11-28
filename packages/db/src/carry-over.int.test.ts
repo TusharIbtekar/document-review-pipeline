@@ -1,7 +1,7 @@
 import { sql } from "drizzle-orm";
 import { afterAll, beforeAll, beforeEach, expect, test } from "vitest";
 import { connect, type Db } from "./client.js";
-import { createDocument } from "./documents.js";
+import { createDocument, getDocument } from "./documents.js";
 import { prepareTestDatabase, resetTestDatabase } from "./testing.js";
 import { claimVersion, completeVersion, createVersion, failVersion, type ValueInput } from "./versions.js";
 
@@ -170,6 +170,31 @@ test("an equal value whose old quote is gone from the new text is changed, not c
     ),
   );
   expect((await state(v2.versionId)).invoice_number).toMatchObject({ changed: true, origin: null });
+});
+
+test("an equal value quoted from a different passage is changed, with the previous value and review beside it", async () => {
+  const { documentId, ids, reviews } = await reviewedV1();
+  const v2 = (await createVersion(db, documentId, pdf))!;
+  const quote = "supersedes the version issued on 2025-09-14";
+  await extract(
+    v2.versionId,
+    V2_TEXT,
+    V2_VALUES.map((v) => (v.fieldKey === "issue_date" ? { ...v, evidenceQuote: quote } : v)),
+  );
+
+  expect((await state(v2.versionId)).issue_date).toMatchObject({
+    changed: true,
+    previous_value_id: ids.issue_date,
+    origin: null,
+  });
+  const item = (await getDocument(db, documentId))!.values!.items.find((i) => i.fieldKey === "issue_date")!;
+  expect(item).toMatchObject({ value: "2025-09-14", evidenceQuote: quote, review: null, changed: true });
+  expect(item.previous).toMatchObject({
+    versionNumber: 1,
+    value: "2025-09-14",
+    evidenceQuote: "Issue Date: 2025-09-14",
+    review: { id: reviews.issue_date, action: "approve", origin: "reviewer" },
+  });
 });
 
 test("unchanged but never reviewed stays pending with changed false", async () => {
